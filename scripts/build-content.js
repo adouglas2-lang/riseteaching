@@ -3,6 +3,7 @@
 // Run:  node scripts/build-content.js
 const fs = require('fs');
 const path = require('path');
+const cheerio = require('cheerio');
 
 const root = path.join(__dirname, '..');
 const crawl = JSON.parse(fs.readFileSync(path.join(root, 'crawl/rise-site-content.json'), 'utf8'));
@@ -95,6 +96,79 @@ function fixLinks(html, where) {
 }
 const dropFirstH1 = (html) => html.replace(/<h1>[\s\S]*?<\/h1>/, '');
 const tidy = (html) => html.replace(/(<br>\s*)+<\/p>/g, '</p>').replace(/\n{2,}/g, '\n').replace(/<p>\s*<\/p>/g, '').replace(/<li>\s*<p>([\s\S]*?)<\/p>\s*<\/li>/g, '<li>$1</li>');
+
+// ---- layout clean-up: make the copied Wix text read naturally ----
+function isHeading(t) {
+  t = t.trim();
+  if (t.length < 10 || t.length > 90) return false;
+  if (/^(Teacher|Student|Students|Me|Question|Answer):/i.test(t)) return false;
+  if (/[.!,;:]$/.test(t)) return false;           // a real sentence, not a heading
+  return true;
+}
+function layout(html) {
+  html = html.replace(/<p>\s*<br>\s*/g, '<p>');                       // stray line break at the start of a paragraph
+  html = html.replace(/<p>\s*<\/p>/g, '');
+  // "Heading<br>text" typed as one paragraph -> a real sub-heading, then the paragraph
+  html = html.replace(/<p>(?:<strong>)?([^<]{10,90}?)(?:<\/strong>)?<br>\s*/g, (m, t) => isHeading(t) ? `<h3>${t.trim()}</h3><p>` : m);
+  // a bold line on its own -> sub-heading
+  html = html.replace(/<p>\s*<strong>([^<]{6,100})<\/strong>\s*<\/p>/g, (m, t) => isHeading(t) ? `<h3>${t.trim()}</h3>` : m);
+  // a short title on its own line (no full stop) -> sub-heading
+  html = html.replace(/<p>([A-Z][^<.!?:;,]{4,60})<\/p>/g, (m, t) => (/^(Here|The following|This video)/i.test(t) || t.split(/\s+/).length > 8) ? m : `<h3>${t.trim()}</h3>`);
+  html = html.replace(/<p>\s*<\/p>/g, '');
+  // a sentence the Wix editor split into two paragraphs
+  html = html.replace(/([a-z,])(<\/strong>)?<\/p>\s*<p>([a-z])/g, '$1$2 $3');
+  // missing space after a full stop ("memorable.To give")
+  html = html.replace(/>([^<]+)</g, (m, t) => '>' + t.replace(/([a-z]{2}[.!?])([A-Z][a-z]{2})/g, '$1 $2') + '<');
+  // pictures that sit one after another go side by side (the lead banner photo stays on its own)
+  let lead = '';
+  const mm = html.match(/^\s*<img[^>]*>/);
+  if (mm) { lead = mm[0]; html = html.slice(mm[0].length); }
+  html = html.replace(/(?:<img[^>]*>\s*){2,}/g, (g) => `<div class="figs">${g.trim()}</div>`);
+  return lead + html;
+}
+
+// ---- put each reflection question right after the passage / video it asks about ----
+const loose = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '');
+const NUM_WORDS = { 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six' };
+function placeQuestions(html, l) {
+  const $ = cheerio.load(html, null, false);
+  const nodes = $.root().children().toArray();
+  const texts = nodes.map((n) => loose($(n).text()));
+  const videoAt = nodes.map((n, i) => ($(n).hasClass('video') ? i : -1)).filter((i) => i >= 0);
+  const pos = l.questions.map((q, i) => {
+    const a = q.after;
+    if (!a) { log.push(`lesson ${l.id} question ${i + 1}: no "after" anchor; placed at the end`); return nodes.length; }
+    const v = /^#v(\d+)$/.exec(a);
+    if (v) {
+      const at = videoAt[Number(v[1]) - 1];
+      if (at === undefined) { log.push(`lesson ${l.id} question ${i + 1}: video ${v[1]} not found; placed at the end`); return nodes.length; }
+      return at;
+    }
+    const key = loose(a);
+    const hits = texts.map((t, k) => (t.includes(key) ? k : -1)).filter((k) => k >= 0);
+    if (!hits.length) { log.push(`lesson ${l.id} question ${i + 1}: anchor "${a}" not found; placed at the end`); return nodes.length; }
+    if (hits.length > 1) log.push(`lesson ${l.id} question ${i + 1}: anchor "${a}" matches ${hits.length} blocks; used the first`);
+    return hits[0];
+  });
+  const order = l.questions.map((_, i) => i).sort((a, b) => pos[a] - pos[b] || a - b);
+  l.questions = order.map((i) => l.questions[i]);
+  const sortedPos = order.map((i) => pos[i]);
+  const markers = new Map();
+  sortedPos.forEach((p, k) => { if (!markers.has(p)) markers.set(p, []); markers.get(p).push(k); });
+  let tail = '';
+  for (const [p, ks] of markers) {
+    const mk = `<!--Q:${ks.join(',')}-->`;
+    if (p >= nodes.length) tail += mk; else $(nodes[p]).after(mk);
+  }
+  return $.root().html() + tail;
+}
+function renumberParts(html) {
+  let k = 0;
+  html = html.replace(/<h2>Part \d+:/g, () => `<h2>Part ${++k}:`);
+  if (NUM_WORDS[k]) html = html.replace(/all (?:two|three|four|five|six) parts/, `all ${NUM_WORDS[k]} parts`);
+  return html;
+}
+
 function prep(url, where) {
   const p = pageByUrl[url];
   if (!p) { log.push(`${where}: page missing ${url}`); return ''; }
@@ -122,8 +196,8 @@ for (const m of Q.modules) {
   const mod = {
     n: m.n,
     title: m.title,
-    introHtml: dropFirstH1(prep(modPage[m.n].intro, `m${m.n} intro`)),
-    capstoneHtml: dropFirstH1(prep(modPage[m.n].capstone, `m${m.n} capstone`)),
+    introHtml: layout(dropFirstH1(prep(modPage[m.n].intro, `m${m.n} intro`))),
+    capstoneHtml: layout(dropFirstH1(prep(modPage[m.n].capstone, `m${m.n} capstone`))),
     lessons: [],
   };
   // The capstone used to send people to a Google Form; submission is now on the page.
@@ -135,13 +209,17 @@ for (const m of Q.modules) {
     const url = lessonPage[l.id];
     let html = url ? prep(url, `lesson ${l.id}`) : '';
     if (!url) log.push(`lesson ${l.id}: no Wix page`);
-    html = dropFirstH1(html);
+    html = layout(dropFirstH1(html));
     const hasQ = l.questions.length > 0;
     const re = /<h2>(Part \d+: Reflection Questions?)<\/h2>[\s\S]*?(?=<h2>|$)/;
-    if (re.test(html)) {
-      if (hasQ) html = html.replace(re, (_, title) => `<h2>${title}</h2><!--QUESTIONS-->`);
-      else { log.push(`lesson ${l.id}: Wix page has a Reflection section but no questions are defined`); }
-    } else if (hasQ) log.push(`lesson ${l.id}: has questions but no "Reflection Questions" heading found (questions will be added at the end)`);
+    if (hasQ) {
+      if (!re.test(html)) log.push(`lesson ${l.id}: has questions but no "Reflection Questions" heading found`);
+      html = html.replace(re, '');            // the questions now sit inside the lesson itself
+      html = placeQuestions(html, l);
+      html = renumberParts(html);
+    } else if (re.test(html)) {
+      log.push(`lesson ${l.id}: Wix page has a Reflection section but no questions are defined`);
+    }
     const lesson = { id: l.id, title: l.title, html, questions: l.questions };
     if (l.req) lesson.req = l.req;
     if (l.note) lesson.note = l.note;

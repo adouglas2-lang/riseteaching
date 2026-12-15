@@ -169,23 +169,36 @@ setInterval(() => { for (const id of [...saving.dirty]) flush(id); }, 8000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') for (const id of [...saving.dirty]) flush(id); });
 window.addEventListener('beforeunload', (e) => { if (saving.dirty.size) { e.preventDefault(); e.returnValue = ''; } });
 
-function questionsHtml(l) {
-  if (!S.user) {
-    let h = `<div class="notice"><strong>Sign in to answer these questions.</strong> Your answers are saved in your account. <a href="#/signin?next=/l/${l.id}">Sign in or create an account</a>.</div><ol class="readonly-q">`;
-    h += l.questions.filter((q) => !q.g || q.t.startsWith('Rating')).map((q) => `<li>${esc(q.g || q.t)}</li>`).join('');
-    return h + '</ol>';
-  }
-  let h = `<div class="notice">Write every answer in your own words. <strong>You may not use AI</strong> to answer these questions. Your answers save automatically as you type. If you paste text into an answer box, that is noted and shown to your reviewer.</div><div class="questions">`;
-  let n = 0, lastG = null;
+// Display numbers for the questions, in page order (a group such as "rating + reason" counts as one).
+function qNumbers(l) {
+  const nums = []; let n = 0, lastG = null;
   l.questions.forEach((q, i) => {
+    if (q.g) { if (q.g !== lastG) { n++; lastG = q.g; nums[i] = n; } else nums[i] = 0; }
+    else { n++; lastG = null; nums[i] = n; }
+  });
+  return nums;
+}
+// The question(s) that sit at one spot in the lesson text.
+function questionBlock(l, idxs, nums) {
+  if (!S.user) {
+    let h = '<div class="qpreview">';
+    for (const i of idxs) {
+      const q = l.questions[i];
+      if (q.g) { if (nums[i]) h += `<div><span class="num">${nums[i]}.</span> ${esc(q.g)}</div>`; }
+      else h += `<div><span class="num">${nums[i]}.</span> ${esc(q.t)}</div>`;
+    }
+    return h + '<div class="small"><a href="#/signin?next=/l/' + l.id + '">Sign in</a> to answer.</div></div>';
+  }
+  let h = '<div class="questions">';
+  for (const i of idxs) {
+    const q = l.questions[i];
     const id = qid(l, i);
     if (q.pre) h += `<p class="qnote">${esc(q.pre)}</p>`;
-    let label;
-    let cls = 'q';
+    let label, cls = 'q';
     if (q.g) {
-      if (q.g !== lastG) { n++; h += `<div class="qgroup"><span class="num">${n}.</span> ${esc(q.g)}</div>`; lastG = q.g; }
+      if (nums[i]) h += `<div class="qgroup"><span class="num">${nums[i]}.</span> ${esc(q.g)}</div>`;
       label = esc(q.t); cls = 'q sub';
-    } else { n++; lastG = null; label = `<span class="num">${n}.</span> ${esc(q.t)}`; }
+    } else label = `<span class="num">${nums[i]}.</span> ${esc(q.t)}`;
     const val = S.answers[id]?.t || '';
     h += `<div class="${cls}" data-q="${id}"><label for="a-${id}">${label}</label>`;
     if (q.k === 's') {
@@ -193,9 +206,9 @@ function questionsHtml(l) {
     } else {
       h += `<textarea id="a-${id}" data-id="${id}" rows="3">${esc(val)}</textarea>`;
     }
-    h += `<div class="pasted" id="p-${id}"${S.pasted[id] ? '' : ' hidden'}>Pasted text was noted for your reviewer.</div></div>`;
-  });
-  return h + `</div><div id="status" class="status" role="status" aria-live="polite">All answers saved</div>`;
+    h += '</div>';
+  }
+  return h + '</div>';
 }
 function wireQuestions() {
   document.querySelectorAll('textarea[data-id]').forEach((ta) => {
@@ -206,7 +219,6 @@ function wireQuestions() {
       if (!text) return;
       const id = ta.dataset.id;
       S.pasted[id] = (S.pasted[id] || 0) + 1;
-      const pn = document.getElementById('p-' + id); if (pn) pn.hidden = false;
       api('/paste', { method: 'POST', body: { qid: id, chars: text.length, preview: text.slice(0, 200) }, keepalive: true }).catch(() => {});
     };
     ta.addEventListener('paste', (e) => logPaste(e.clipboardData ? e.clipboardData.getData('text') : ''));
@@ -220,14 +232,20 @@ function viewLesson(id) {
   if (!l) return setMain('<h1>Lesson not found</h1>');
   const m = l.mod;
   let body = l.html || '';
-  if (body.includes('<!--QUESTIONS-->')) body = body.replace('<!--QUESTIONS-->', `<div id="qblock">${questionsHtml(l)}</div>`);
-  else if (hasQs(l)) body += `<h2>Reflection Questions</h2><div id="qblock">${questionsHtml(l)}</div>`;
+  if (hasQs(l)) {
+    const nums = qNumbers(l);
+    body = body.replace(/<!--Q:([\d,]+)-->/g, (_, list) => `<div class="qinline">${questionBlock(l, list.split(',').map(Number), nums)}</div>`);
+  }
   const list = allLessons();
   const idx = list.findIndex((x) => x.id === id);
   const prev = list[idx - 1], next = list[idx + 1];
   let h = `<p class="crumb"><a href="#/m/${m.n}">Module ${m.n}: ${esc(m.title)}</a></p><h1>${esc(l.id)} ${esc(l.title)}</h1>`;
   if (l.note) h += `<div class="notice">${esc(l.note)}${S.user && !needed(l) ? ' <strong>Based on the standard in your profile, this lesson is not required for you.</strong>' : ''}</div>`;
+  if (hasQs(l)) h += S.user
+    ? '<div class="notice">Questions appear throughout this lesson, each one right after the part it asks about. Write every answer in your own words. <strong>You may not use AI</strong> to answer them. Your answers save automatically as you type.</div>'
+    : `<div class="notice"><strong>Sign in to answer the questions in this lesson.</strong> They appear throughout the lesson, and your answers are saved in your account. <a href="#/signin?next=/l/${l.id}">Sign in or create an account</a>.</div>`;
   h += `<div class="prose">${body}</div>`;
+  if (S.user && hasQs(l)) h += '<div id="status" class="status" role="status" aria-live="polite">All answers saved</div>';
   if (S.user) h += `<label class="check"><input type="checkbox" id="doneBox"${S.progress.has(id) ? ' checked' : ''}> I have finished this lesson, including its practice task</label>`;
   h += `<div class="pager"><span>${prev ? `<a class="btn secondary" href="#/l/${prev.id}">← ${esc(prev.id)}</a>` : `<a class="btn secondary" href="#/m/${m.n}">← Module intro</a>`}</span><span>${next && next.mod.n === m.n ? `<a class="btn" href="#/l/${next.id}">${esc(next.id)} →</a>` : `<a class="btn" href="#/c/${m.n}">Capstone →</a>`}</span></div>`;
   setMain(h, `${l.id} ${l.title}`);

@@ -53,6 +53,6 @@ a module, submit, and check the email arrives. Then restore the reviewers and de
   Every sign-in code and every reviewer email counts. Sign-ins last 60 days, so this mostly matters on
   launch day. A Google Workspace (lovett.org) account allows far more, but emails would then come from
   that address. If you hit the limit, tell me and I will switch the mail method.
-- Pasting is allowed but logged (how many times, how many characters, the first 200 characters). Teachers
-  are told this on the page, and reviewers see it in the email.
+- Pasting is allowed but logged quietly (how many times, how many characters, the first 200 characters).
+  Teachers are not told; reviewers see it in the email.
 - Lesson 4.4 is only required for teachers whose highest standard is 4 or above, and 6.5 for 6 or above.

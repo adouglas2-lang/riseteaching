@@ -9,16 +9,20 @@
           "title": "Attention Span and Active Education",
           "questions": [
             {
-              "t": "How long does research suggest the average attention span lasts during passive instruction?"
+              "t": "How long does research suggest the average attention span lasts during passive instruction?",
+              "after": "This graph shows how much people remember"
             },
             {
-              "t": "What is the primary purpose of an active lesson break?"
+              "t": "What is the primary purpose of an active lesson break?",
+              "after": "So how do we keep students"
             },
             {
-              "t": "Describe one time in your own classroom (or a classroom you observed) when student attention seemed to drop. What happened? What might you try next time to reset attention?"
+              "t": "Describe one time in your own classroom (or a classroom you observed) when student attention seemed to drop. What happened? What might you try next time to reset attention?",
+              "after": "Even a small change in pace"
             },
             {
-              "t": "The video says that we should break up time to “chunk and chew.” What does “chewing” refer to?"
+              "t": "The video says that we should break up time to “chunk and chew.” What does “chewing” refer to?",
+              "after": "#v1"
             }
           ]
         },
@@ -27,86 +31,105 @@
           "title": "Thinking Ratio",
           "questions": [
             {
-              "t": "In your own words, what does the term “thinking ratio” mean to you?"
-            },
-            {
-              "t": "Describe an activity OTHER THAN LECTURE that you do often. How could you modify it to increase the thinking ratio of that activity?"
-            },
-            {
-              "t": "Describe a small change you will make this week to increase the thinking ratio in your class."
+              "t": "In your own words, what does the term “thinking ratio” mean to you?",
+              "after": "Now imagine the reverse"
             },
             {
               "pre": "Give each of the following activities a score from 1 to 5, where 1 represents an activity where the teacher is doing all of the thinking, and 5 represents an activity where the students are doing all of the thinking. Then explain why you gave the activity that rating.",
               "g": "The teacher explains a new concept while students listen and take notes.",
               "t": "Rating (1 to 5)",
-              "k": "s"
+              "k": "s",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "The teacher explains a new concept while students listen and take notes.",
-              "t": "Reason"
+              "t": "Reason",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "Students complete a worksheet where they match vocabulary terms to definitions.",
               "t": "Rating (1 to 5)",
-              "k": "s"
+              "k": "s",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "Students complete a worksheet where they match vocabulary terms to definitions.",
-              "t": "Reason"
+              "t": "Reason",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "Students read a short passage of text and highlight key phrases as they read.",
               "t": "Rating (1 to 5)",
-              "k": "s"
+              "k": "s",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "Students read a short passage of text and highlight key phrases as they read.",
-              "t": "Reason"
+              "t": "Reason",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "In groups, students are given a list of historical events and asked to rank them in order of significance, justifying their choices.",
               "t": "Rating (1 to 5)",
-              "k": "s"
+              "k": "s",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "In groups, students are given a list of historical events and asked to rank them in order of significance, justifying their choices.",
-              "t": "Reason"
+              "t": "Reason",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "The teacher models how to solve a math problem step-by-step on the board while students copy it into their notes.",
               "t": "Rating (1 to 5)",
-              "k": "s"
+              "k": "s",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "The teacher models how to solve a math problem step-by-step on the board while students copy it into their notes.",
-              "t": "Reason"
+              "t": "Reason",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "Students are assigned roles in a mock trial and must use evidence from a text to argue their side.",
               "t": "Rating (1 to 5)",
-              "k": "s"
+              "k": "s",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "Students are assigned roles in a mock trial and must use evidence from a text to argue their side.",
-              "t": "Reason"
+              "t": "Reason",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "Students are given a graph and must work in groups to draw conclusions and present them to the class.",
               "t": "Rating (1 to 5)",
-              "k": "s"
+              "k": "s",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "Students are given a graph and must work in groups to draw conclusions and present them to the class.",
-              "t": "Reason"
+              "t": "Reason",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "Students watch a video clip the teacher found online about a difficult grammar concept.",
               "t": "Rating (1 to 5)",
-              "k": "s"
+              "k": "s",
+              "after": "When you're planning your lessons"
             },
             {
               "g": "Students watch a video clip the teacher found online about a difficult grammar concept.",
-              "t": "Reason"
+              "t": "Reason",
+              "after": "When you're planning your lessons"
+            },
+            {
+              "t": "Describe an activity OTHER THAN LECTURE that you do often. How could you modify it to increase the thinking ratio of that activity?",
+              "after": "When you teach, you aren't going to eliminate"
+            },
+            {
+              "t": "Describe a small change you will make this week to increase the thinking ratio in your class.",
+              "after": "After explaining something, have students restate"
             }
           ]
         },
@@ -115,16 +138,20 @@
           "title": "Getting Students Out of Chairs",
           "questions": [
             {
-              "t": "In the final video (“Stations in High School Classrooms”), describe the thinking ratio for that activity. Also, what was it in the structure of the activity that created that thinking ratio?"
+              "t": "Find one movement-based strategy that you plan to try in your classroom. Describe it here, as well as how you plan to implement it.",
+              "after": "Four Corners"
             },
             {
-              "t": "In that final video, where did the teachers say they got their ideas for the activities at the stations?"
+              "t": "What challenges do you anticipate when incorporating more movement into your classroom, and how might you address them?",
+              "after": "Be intentional"
             },
             {
-              "t": "What challenges do you anticipate when incorporating more movement into your classroom, and how might you address them?"
+              "t": "In the final video (“Stations in High School Classrooms”), describe the thinking ratio for that activity. Also, what was it in the structure of the activity that created that thinking ratio?",
+              "after": "#v4"
             },
             {
-              "t": "Find one movement-based strategy that you plan to try in your classroom. Describe it here, as well as how you plan to implement it."
+              "t": "In that final video, where did the teachers say they got their ideas for the activities at the stations?",
+              "after": "#v4"
             }
           ]
         },
@@ -133,25 +160,32 @@
           "title": "Group Work",
           "questions": [
             {
-              "t": "What is one takeaway about group work from this lesson that challenged your assumptions or gave you a new idea?"
+              "t": "What is one takeaway about group work from this lesson that challenged your assumptions or gave you a new idea?",
+              "after": "Keeps students accountable. No one in the group should be able to sit back"
             },
             {
-              "t": "How might you use the Jigsaw method in an upcoming lesson? What content would lend itself well to this structure?"
+              "t": "What structures or routines could you put in place to ensure that group work is productive and accountable in your classroom?",
+              "after": "Assign roles"
             },
             {
-              "t": "What structures or routines could you put in place to ensure that group work is productive and accountable in your classroom?"
+              "t": "A 10th-standard history teacher assigns students to groups of four and tells them to “discuss the causes of World War I and be ready to share out.” After 10 minutes, some groups are chatting about weekend plans, others are arguing, and one student is walking around asking other groups what they’re doing. How could the teacher make this group activity more effective?",
+              "after": "Assign roles"
             },
             {
-              "t": "A 10th-standard history teacher assigns students to groups of four and tells them to “discuss the causes of World War I and be ready to share out.” After 10 minutes, some groups are chatting about weekend plans, others are arguing, and one student is walking around asking other groups what they’re doing. How could the teacher make this group activity more effective?"
+              "t": "In a biology class, students are asked to work in groups to “create a poster showing the parts of a plant cell.” One student draws the entire poster while the others watch, occasionally offering a comment. The group finishes early and spends the rest of the time talking. How could the teacher make this group activity more effective?",
+              "after": "Assign roles"
             },
             {
-              "t": "In a biology class, students are asked to work in groups to “create a poster showing the parts of a plant cell.” One student draws the entire poster while the others watch, occasionally offering a comment. The group finishes early and spends the rest of the time talking. How could the teacher make this group activity more effective?"
+              "t": "A 7th-standard science teacher puts students into groups to design a model for how energy flows through an ecosystem. The teacher says, “Work together to come up with a model and write a paragraph explaining it.” One student dominates the conversation while two others are silent, unsure what to do. Why might some students have struggled to contribute? What structure or support could the teacher have added?",
+              "after": "Assign roles"
             },
             {
-              "t": "A 7th-standard science teacher puts students into groups to design a model for how energy flows through an ecosystem. The teacher says, “Work together to come up with a model and write a paragraph explaining it.” One student dominates the conversation while two others are silent, unsure what to do. Why might some students have struggled to contribute? What structure or support could the teacher have added?"
+              "t": "How might you use the Jigsaw method in an upcoming lesson? What content would lend itself well to this structure?",
+              "after": "Doing a jigsaw activity ensures"
             },
             {
-              "t": "In the first video, what specifically did the teacher do to help the students become experts on their particular topic before breaking them up into their new groups?"
+              "t": "In the first video, what specifically did the teacher do to help the students become experts on their particular topic before breaking them up into their new groups?",
+              "after": "#v1"
             }
           ]
         },
@@ -160,10 +194,12 @@
           "title": "Structuring a Lesson",
           "questions": [
             {
-              "t": "Which part of this structure—objectives, Do Now, or Exit Ticket—do you think will be easiest for you to implement consistently? Which part will be hardest? Why?"
+              "t": "Which part of this structure—objectives, Do Now, or Exit Ticket—do you think will be easiest for you to implement consistently? Which part will be hardest? Why?",
+              "after": "Again, we'll go into much more detail"
             },
             {
-              "t": "How could a clear daily structure help students who struggle with focus, organization, or confidence in your class?"
+              "t": "How could a clear daily structure help students who struggle with focus, organization, or confidence in your class?",
+              "after": "Again, we'll go into much more detail"
             }
           ]
         }
@@ -178,10 +214,12 @@
           "title": "The Testing Effect",
           "questions": [
             {
-              "t": "How could you turn something you already teach into a retrieval activity without making it feel like a test?"
+              "t": "How could you turn something you already teach into a retrieval activity without making it feel like a test?",
+              "after": "Start every class with a review of what you learned"
             },
             {
-              "t": "Why do you think emotion helps students remember content? What emotional elements have you already used in your classroom?"
+              "t": "Why do you think emotion helps students remember content? What emotional elements have you already used in your classroom?",
+              "after": "Emotion makes learning sticky"
             }
           ]
         },
@@ -190,26 +228,33 @@
           "title": "Hands-on Activities",
           "questions": [
             {
-              "t": "What risks are there in using hands-on activities for memorization? How can you avoid them?"
-            },
-            {
-              "t": "In the final video from this section (“How to Make Social Studies FUN”), describe two of the activities she uses and describe how you might be able to adapt them to your own classroom and subject area."
+              "t": "What risks are there in using hands-on activities for memorization? How can you avoid them?",
+              "after": "However, hands-on activities must be designed"
             },
             {
               "pre": "Below are five lessons commonly taught in school. Come up with a hands-on activity that could be used to teach that concept.",
-              "t": "Learning the difference between solids, liquids, and gasses"
+              "t": "Learning the difference between solids, liquids, and gasses",
+              "after": "Any subject – Synthesis and creativity"
             },
             {
-              "t": "Learning to tell time on an analog clock"
+              "t": "Learning to tell time on an analog clock",
+              "after": "Any subject – Synthesis and creativity"
             },
             {
-              "t": "Learning about animal habitats"
+              "t": "Learning about animal habitats",
+              "after": "Any subject – Synthesis and creativity"
             },
             {
-              "t": "Understanding addition and subtraction"
+              "t": "Understanding addition and subtraction",
+              "after": "Any subject – Synthesis and creativity"
             },
             {
-              "t": "Learning the story of Gandhi"
+              "t": "Learning the story of Gandhi",
+              "after": "Any subject – Synthesis and creativity"
+            },
+            {
+              "t": "In the final video from this section (“How to Make Social Studies FUN”), describe two of the activities she uses and describe how you might be able to adapt them to your own classroom and subject area.",
+              "after": "#v4"
             }
           ]
         },
@@ -218,10 +263,12 @@
           "title": "Acronyms, Rhymes, and Songs",
           "questions": [
             {
-              "t": "How could you involve your students in creating their own acronyms or rhymes to review class material?"
+              "t": "How could you involve your students in creating their own acronyms or rhymes to review class material?",
+              "after": "And the best part? Students can create"
             },
             {
-              "t": "What’s one topic you’re teaching this month that you could transform into a memory device? Draft a possible acronym, rhyme, or line from a song for it."
+              "t": "What’s one topic you’re teaching this month that you could transform into a memory device? Draft a possible acronym, rhyme, or line from a song for it.",
+              "after": "The more tricks you give them"
             }
           ]
         },
@@ -230,10 +277,12 @@
           "title": "Visual Mnemonics",
           "questions": [
             {
-              "t": "Think of a concept you are currently teaching. How might you turn it into a visual image or metaphor to help students remember it?"
+              "t": "Think of a concept you are currently teaching. How might you turn it into a visual image or metaphor to help students remember it?",
+              "after": "In my World History class"
             },
             {
-              "t": "Try to mentally walk through a familiar space. If you were to teach a five-step process or list using a memory palace, what space would you use, and what items might you place there?"
+              "t": "Try to mentally walk through a familiar space. If you were to teach a five-step process or list using a memory palace, what space would you use, and what items might you place there?",
+              "after": "Then, when they need to recall the sequence"
             }
           ]
         },
@@ -242,10 +291,12 @@
           "title": "Connecting to Prior Knowledge",
           "questions": [
             {
-              "t": "In your own words, what does the “baker vs. Baker” study teach us about how memory works?"
+              "t": "In your own words, what does the “baker vs. Baker” study teach us about how memory works?",
+              "after": "As teachers, we need to remember that the more things"
             },
             {
-              "t": "Describe what you think are the best two review ideas mentioned in the website linked in Part 3. Why do you think these ones are more effective?"
+              "t": "Describe what you think are the best two review ideas mentioned in the website linked in Part 3. Why do you think these ones are more effective?",
+              "after": "Read and take notes on the different ways"
             }
           ]
         },
@@ -254,13 +305,16 @@
           "title": "Teaching Students How to Study",
           "questions": [
             {
-              "t": "Choose two strategies from the reading and/or the videos above. Describe a way you could help your students practice these strategies in your classroom."
+              "t": "Why is rereading or highlighting alone not an effective study strategy, according to research?",
+              "after": "Unfortunately, many students are never explicitly taught"
             },
             {
-              "t": "Why is rereading or highlighting alone not an effective study strategy, according to research?"
+              "t": "Choose two strategies from the reading and/or the videos above. Describe a way you could help your students practice these strategies in your classroom.",
+              "after": "Tip for teachers: Encourage students to create their own simple visuals"
             },
             {
-              "t": "Imagine a struggling student in your class. Based on what you’ve learned, what advice would you give them about how to study more effectively?"
+              "t": "Imagine a struggling student in your class. Based on what you’ve learned, what advice would you give them about how to study more effectively?",
+              "after": "#v2"
             }
           ]
         }
@@ -275,22 +329,28 @@
           "title": "Surface vs. Deep Learning",
           "questions": [
             {
-              "t": "In the video about “Thinking Thursdays,” why do you think this activity was so successful at engaging students and getting them to think outside the box?"
+              "t": "What are the risks of spending too much classroom time on surface learning tasks?",
+              "after": "Many classroom activities"
             },
             {
-              "t": "In the video about inquiry-based learning, how much choice and input were students given in how they examined the problem? What impact did this have on their willingness to go deeper into a question or issue?"
+              "t": "Describe an example of surface learning you’ve seen in your classroom and how you might revise the task to push toward deeper understanding.",
+              "after": "Make connections to real-life experiences"
             },
             {
-              "t": "Think of a specific way that you can implement inquiry-based learning in your classroom."
+              "t": "What is one way you can increase the amount of student choice in your class?",
+              "after": "The more students feel that they are active agents"
             },
             {
-              "t": "What is one way you can increase the amount of student choice in your class?"
+              "t": "In the video about “Thinking Thursdays,” why do you think this activity was so successful at engaging students and getting them to think outside the box?",
+              "after": "#v1"
             },
             {
-              "t": "Describe an example of surface learning you’ve seen in your classroom and how you might revise the task to push toward deeper understanding."
+              "t": "In the video about inquiry-based learning, how much choice and input were students given in how they examined the problem? What impact did this have on their willingness to go deeper into a question or issue?",
+              "after": "#v2"
             },
             {
-              "t": "What are the risks of spending too much classroom time on surface learning tasks?"
+              "t": "Think of a specific way that you can implement inquiry-based learning in your classroom.",
+              "after": "#v2"
             }
           ]
         },
@@ -299,13 +359,16 @@
           "title": "Sparking Curiosity",
           "questions": [
             {
-              "t": "In the first video, the teacher could have simply said that each way of drawing a map comes with tradeoffs in terms of size and shape. Instead, how did he get the students interested in finding out what those tradeoffs are?"
+              "t": "Identify a unit that you can build around student questions. Remember, you are still covering all the same material; the only difference is that now you are getting that material to the students in order to help them answer questions that they come up with.",
+              "after": "Use a “question journal”"
             },
             {
-              "t": "In the second video, how did the teacher get students to come up with questions?"
+              "t": "In the first video, the teacher could have simply said that each way of drawing a map comes with tradeoffs in terms of size and shape. Instead, how did he get the students interested in finding out what those tradeoffs are?",
+              "after": "#v1"
             },
             {
-              "t": "Identify a unit that you can build around student questions. Remember, you are still covering all the same material; the only difference is that now you are getting that material to the students in order to help them answer questions that they come up with."
+              "t": "In the second video, how did the teacher get students to come up with questions?",
+              "after": "#v2"
             }
           ]
         },
@@ -314,10 +377,12 @@
           "title": "Categorization",
           "questions": [
             {
-              "t": "Why does categorization help students understand material more deeply than simple recall?"
+              "t": "Why does categorization help students understand material more deeply than simple recall?",
+              "after": "This kind of thinking aligns well"
             },
             {
-              "t": "Think of a lesson you’ve taught recently. What information could have been sorted or categorized? What categories would make sense?"
+              "t": "Think of a lesson you’ve taught recently. What information could have been sorted or categorized? What categories would make sense?",
+              "after": "Science: Sort a list of animals"
             }
           ]
         },
@@ -326,19 +391,24 @@
           "title": "Defending Answers",
           "questions": [
             {
-              "t": "In the first video, you briefly saw some students who were defending their answers in a maths class. Think about the standard that you teach. How could a maths teacher in your standard incorporate debate or students defending their answers?"
+              "t": "How might defending answers benefit your quieter or more hesitant students?",
+              "after": "This isn’t just for upper grades"
             },
             {
-              "t": "What kinds of questions in your subject area naturally lend themselves to explanation and defense?"
+              "t": "What kinds of questions in your subject area naturally lend themselves to explanation and defense?",
+              "after": "Ask \"Why?\" or \"How do you know?\""
             },
             {
-              "t": "Think of a recent lesson—how could you have added a prompt for students to justify their thinking?"
+              "t": "Think of a recent lesson—how could you have added a prompt for students to justify their thinking?",
+              "after": "Ask \"Why?\" or \"How do you know?\""
             },
             {
-              "t": "How might defending answers benefit your quieter or more hesitant students?"
+              "t": "In the first video, you briefly saw some students who were defending their answers in a maths class. Think about the standard that you teach. How could a maths teacher in your standard incorporate debate or students defending their answers?",
+              "after": "#v1"
             },
             {
-              "t": "In the video “60 Second Strategy: Math Partners,” what were the prompts that the teachers gave students to help them be able to talk through their different answers?"
+              "t": "In the video “60 Second Strategy: Math Partners,” what were the prompts that the teachers gave students to help them be able to talk through their different answers?",
+              "after": "#v3"
             }
           ]
         },
@@ -347,10 +417,12 @@
           "title": "Peer Teaching",
           "questions": [
             {
-              "t": "In the first video, which of those activities would work well in your class? How might you adapt it to fit your content area?"
+              "t": "What support might your students need in order to teach each other effectively?",
+              "after": "Turn and Teach: After you teach a concept"
             },
             {
-              "t": "What support might your students need in order to teach each other effectively?"
+              "t": "In the first video, which of those activities would work well in your class? How might you adapt it to fit your content area?",
+              "after": "#v1"
             }
           ]
         },
@@ -359,13 +431,16 @@
           "title": "Writing",
           "questions": [
             {
-              "t": "If students understand why they are doing an activity, they are much more likely to get more out of it, and they will do it happily. According to the first video, what should we tell our students when they ask us why they have to write in our class?"
+              "t": "What happens to the thinking ratio in a class whenever students are writing?",
+              "after": "One other major benefit to having students write"
             },
             {
-              "t": "What happens to the thinking ratio in a class whenever students are writing?"
+              "t": "Describe three ways you can implement more student writing in your class.",
+              "after": "Quick Writes"
             },
             {
-              "t": "Describe three ways you can implement more student writing in your class."
+              "t": "If students understand why they are doing an activity, they are much more likely to get more out of it, and they will do it happily. According to the first video, what should we tell our students when they ask us why they have to write in our class?",
+              "after": "#v1"
             }
           ]
         }
@@ -380,45 +455,58 @@
           "title": "Writing Lesson Objectives",
           "questions": [
             {
-              "t": "In the first video, what specific things did the teacher do to keep the students focused on the learning objective for that day?"
-            },
-            {
-              "t": "How did the teacher in that first video check to see if her students had met that day’s learning objective?"
-            },
-            {
-              "t": "In the second video, what does it mean that a lesson objective should be S.M.A.R.T.?"
-            },
-            {
-              "t": "In the third video (“How to Write Learning Objectives Using Bloom’s Taxonomy”), just before the three-minute mark the video says that we should build three parts into each lesson once we have established our goals (learning, practice, and demonstrated competency). Why are each of these steps so important when we are trying to accomplish our learning objectives?"
-            },
-            {
               "pre": "Notice, by the way, that the entire RISE certification program is built around these three parts: you learn the material in each unit, you practice with the help of a mentor teacher, and you demonstrate competency with the Capstone Demonstration at the end.",
-              "t": "What is the risk of writing an objective that includes words like “understand” or “learn”?"
-            },
-            {
-              "t": "Write a sample objective for a lesson you plan to teach next week. How will you check if students meet it by the end of the class?"
+              "t": "What is the risk of writing an objective that includes words like “understand” or “learn”?",
+              "after": "A lesson objective should never include vague verbs"
             },
             {
               "pre": "Each of the following learning objectives has a problem. Rewrite them in a way that would make them appropriate for a class.",
-              "t": "Students will understand photosynthesis."
+              "t": "Students will understand photosynthesis.",
+              "after": "Instead, write objectives using observable"
             },
             {
-              "t": "Students will be exposed to different types of poetry and enjoy reading them."
+              "t": "Students will be exposed to different types of poetry and enjoy reading them.",
+              "after": "Instead, write objectives using observable"
             },
             {
-              "t": "Students will explore the history of ancient Rome and complete a map, timeline, and presentation."
+              "t": "Students will explore the history of ancient Rome and complete a map, timeline, and presentation.",
+              "after": "Instead, write objectives using observable"
             },
             {
-              "t": "Students will learn the causes of the French Revolution."
+              "t": "Students will learn the causes of the French Revolution.",
+              "after": "Instead, write objectives using observable"
             },
             {
-              "t": "Students will develop an appreciation for mathematical beauty."
+              "t": "Students will develop an appreciation for mathematical beauty.",
+              "after": "Instead, write objectives using observable"
             },
             {
-              "t": "Students will collaborate and think critically about ecosystems."
+              "t": "Students will collaborate and think critically about ecosystems.",
+              "after": "Instead, write objectives using observable"
             },
             {
-              "t": "Students will participate in a class discussion about character development in the novel."
+              "t": "Students will participate in a class discussion about character development in the novel.",
+              "after": "Instead, write objectives using observable"
+            },
+            {
+              "t": "Write a sample objective for a lesson you plan to teach next week. How will you check if students meet it by the end of the class?",
+              "after": "Finally, here’s the key"
+            },
+            {
+              "t": "In the first video, what specific things did the teacher do to keep the students focused on the learning objective for that day?",
+              "after": "#v1"
+            },
+            {
+              "t": "How did the teacher in that first video check to see if her students had met that day’s learning objective?",
+              "after": "#v1"
+            },
+            {
+              "t": "In the second video, what does it mean that a lesson objective should be S.M.A.R.T.?",
+              "after": "#v2"
+            },
+            {
+              "t": "In the third video (“How to Write Learning Objectives Using Bloom’s Taxonomy”), just before the three-minute mark the video says that we should build three parts into each lesson once we have established our goals (learning, practice, and demonstrated competency). Why are each of these steps so important when we are trying to accomplish our learning objectives?",
+              "after": "#v3"
             }
           ]
         },
@@ -427,16 +515,20 @@
           "title": "Starting Class",
           "questions": [
             {
-              "t": "In the third video, what does the instructional coach think is the biggest benefit of having a Do Now?"
+              "t": "What challenges might prevent a Do Now from being effective, and how could you address them?",
+              "after": "Good Do Now activities are short"
             },
             {
-              "t": "What challenges might prevent a Do Now from being effective, and how could you address them?"
+              "t": "Write two sample Do Now activities that would review material from the previous lesson you’ve recently taught.",
+              "after": "Good Do Now activities are short"
             },
             {
-              "t": "Write two sample Do Now activities that would review material from the previous lesson you’ve recently taught."
+              "t": "How might you use information from a Do Now to adjust your instruction that day?",
+              "after": "Good Do Now activities are short"
             },
             {
-              "t": "How might you use information from a Do Now to adjust your instruction that day?"
+              "t": "In the third video, what does the instructional coach think is the biggest benefit of having a Do Now?",
+              "after": "#v3"
             }
           ]
         },
@@ -445,13 +537,16 @@
           "title": "Assessment and Exit Tickets",
           "questions": [
             {
-              "t": "In the second video, how do the teachers use exit tickets to provide differentiated instruction (i.e., where students who know the material well are given one kind of instruction at the same time that students who do not know the material well are given a different kind of instruction)?"
+              "t": "Why do you think it is important that exit tickets not be graded?",
+              "after": "The goal is not to grade or evaluate students"
             },
             {
-              "t": "Why do you think it is important that exit tickets not be graded?"
+              "t": "What challenges have you experienced (or anticipate) when trying to implement daily formative assessments?",
+              "after": "Exit tickets work best when they are directly aligned"
             },
             {
-              "t": "What challenges have you experienced (or anticipate) when trying to implement daily formative assessments?"
+              "t": "In the second video, how do the teachers use exit tickets to provide differentiated instruction (i.e., where students who know the material well are given one kind of instruction at the same time that students who do not know the material well are given a different kind of instruction)?",
+              "after": "#v2"
             }
           ]
         },
@@ -462,10 +557,12 @@
           "note": "This section is only required for anyone who teaches 4th standard through 12th standard.",
           "questions": [
             {
-              "t": "What are some strategies you could use to help struggling readers engage with in-class texts?"
+              "t": "What are some strategies you could use to help struggling readers engage with in-class texts?",
+              "after": "This isn’t to say that we shouldn’t provide support"
             },
             {
-              "t": "Why is it important that students are not allowed to use the text during the quiz, only their notes?"
+              "t": "Why is it important that students are not allowed to use the text during the quiz, only their notes?",
+              "after": "After reading a passage in class, students take a short quiz"
             }
           ]
         },
@@ -474,16 +571,20 @@
           "title": "Classroom Management",
           "questions": [
             {
-              "t": "What tips from the first video do you think would work well for your classroom?"
+              "t": "Have you ever seen a student behave badly in one class and well in another? What was different?",
+              "after": "All of these shape the environment"
             },
             {
-              "t": "In the third video (“Utilizing Proximity…”), the teacher talks about a major benefit of using proximity, beyond just the benefit of helping control your class. What is that benefit?"
+              "t": "What tips from the first video do you think would work well for your classroom?",
+              "after": "#v1"
             },
             {
-              "t": "This lesson and videos have presented a LOT of ideas for how to manage loud or misbehaving students. Which strategies do you think will be most effective in your classroom, and which ones do you plan to try?"
+              "t": "In the third video (“Utilizing Proximity…”), the teacher talks about a major benefit of using proximity, beyond just the benefit of helping control your class. What is that benefit?",
+              "after": "#v3"
             },
             {
-              "t": "Have you ever seen a student behave badly in one class and well in another? What was different?"
+              "t": "This lesson and videos have presented a LOT of ideas for how to manage loud or misbehaving students. Which strategies do you think will be most effective in your classroom, and which ones do you plan to try?",
+              "after": "#v5"
             }
           ]
         },
@@ -508,10 +609,12 @@
           "title": "Think-Pair-Share",
           "questions": [
             {
-              "t": "In your own words, how does the think-pair-share activity work?"
+              "t": "In your own words, how does the think-pair-share activity work?",
+              "after": "This strategy gives every student time to process"
             },
             {
-              "t": "In the second video, what does the professor say that teachers should be doing during the “pair” portion, and what should they be doing during the “share” portion?"
+              "t": "In the second video, what does the professor say that teachers should be doing during the “pair” portion, and what should they be doing during the “share” portion?",
+              "after": "#v2"
             }
           ]
         },
@@ -520,10 +623,12 @@
           "title": "Zero to Five",
           "questions": [
             {
-              "t": "What strategies did you see in the first video that you would be willing to try in your own classes?"
+              "t": "What strategies did you see in the first video that you would be willing to try in your own classes?",
+              "after": "#v1"
             },
             {
-              "t": "In the video on Plickers, the teacher does not simply get an answer from the students and then move on. In what ways does he use the app to create conversation with the students?"
+              "t": "In the video on Plickers, the teacher does not simply get an answer from the students and then move on. In what ways does he use the app to create conversation with the students?",
+              "after": "#v2"
             }
           ]
         },
@@ -532,13 +637,16 @@
           "title": "Low-Stakes Testing",
           "questions": [
             {
-              "t": "In the second video (“Low-Stakes Maths Tests”), at what intervals does the teacher recommend giving the worksheets?"
+              "t": "What do you think the benefits are of giving a low-stakes test at the end of class? What are the benefits of giving it a few weeks later?",
+              "after": "Short daily quizzes"
             },
             {
-              "t": "What do you think the benefits are of giving a low-stakes test at the end of class? What are the benefits of giving it a few weeks later?"
+              "t": "In the second video (“Low-Stakes Maths Tests”), at what intervals does the teacher recommend giving the worksheets?",
+              "after": "#v2"
             },
             {
-              "t": "According to the third video, why does pretesting content before you teach it help the students?"
+              "t": "According to the third video, why does pretesting content before you teach it help the students?",
+              "after": "#v3"
             }
           ]
         },
@@ -547,13 +655,16 @@
           "title": "Graphic Organizers",
           "questions": [
             {
-              "t": "What’s a topic coming up in your class that could be organized visually?"
+              "t": "What’s a topic coming up in your class that could be organized visually?",
+              "after": "Have students complete a graphic organizer"
             },
             {
-              "t": "How might you use a graphic organizer tomorrow to check for understanding—either during or at the end of a lesson?"
+              "t": "How might you use a graphic organizer tomorrow to check for understanding—either during or at the end of a lesson?",
+              "after": "You can create templates on Google Slides"
             },
             {
-              "t": "What benefit might students receive from seeing the life-size KWL chart in the final video?"
+              "t": "What benefit might students receive from seeing the life-size KWL chart in the final video?",
+              "after": "#v4"
             }
           ]
         }
@@ -568,23 +679,29 @@
           "title": "Asking Better Questions",
           "questions": [
             {
-              "t": "In the second video, what does the teacher do at the end of the unit to help her students learn how to ask better questions of each other?"
-            },
-            {
-              "t": "Why is “why” the best question you can ask in your classroom?"
-            },
-            {
               "pre": "For each of the following questions, reword it in a way that would make it stronger and better to use in class.",
-              "t": "Who is the protagonist in this story?"
+              "t": "Who is the protagonist in this story?",
+              "after": "Weak Question: “What’s the formula for area of a triangle"
             },
             {
-              "t": "What is five times seven?"
+              "t": "What is five times seven?",
+              "after": "Weak Question: “What’s the formula for area of a triangle"
             },
             {
-              "t": "Do you understand what I just taught?"
+              "t": "Do you understand what I just taught?",
+              "after": "Weak Question: “What’s the formula for area of a triangle"
             },
             {
-              "t": "What happens when sodium bonds with chlorine?"
+              "t": "What happens when sodium bonds with chlorine?",
+              "after": "Weak Question: “What’s the formula for area of a triangle"
+            },
+            {
+              "t": "Why is “why” the best question you can ask in your classroom?",
+              "after": "All of this is a lot of information"
+            },
+            {
+              "t": "In the second video, what does the teacher do at the end of the unit to help her students learn how to ask better questions of each other?",
+              "after": "#v2"
             }
           ]
         },
@@ -593,13 +710,16 @@
           "title": "Cold Call and No Opt Out",
           "questions": [
             {
-              "t": "What are the advantages and disadvantages of using hand-raising?"
+              "t": "What are the advantages and disadvantages of using hand-raising?",
+              "after": "This is the problem with traditional"
             },
             {
-              "t": "How could you introduce cold calling in a way that builds trust?"
+              "t": "How could you introduce cold calling in a way that builds trust?",
+              "after": "You also need to be aware that cold calling"
             },
             {
-              "t": "How might a no opt out policy change your students’ confidence and expectations for themselves?"
+              "t": "How might a no opt out policy change your students’ confidence and expectations for themselves?",
+              "after": "The tone of No Opt Out in most classrooms"
             }
           ]
         },
@@ -608,10 +728,12 @@
           "title": "Responding to Student Answers",
           "questions": [
             {
-              "t": "How might your response style shift if your goal was to build a culture of reasoning, not just correctness?"
+              "t": "Why is it important to highlight what is correct in a student’s answer, rather than simply what they got wrong?",
+              "after": "This shows that you value student thinking"
             },
             {
-              "t": "Why is it important to highlight what is correct in a student’s answer, rather than simply what they got wrong?"
+              "t": "How might your response style shift if your goal was to build a culture of reasoning, not just correctness?",
+              "after": "Teacher: So what's the setting of our story"
             }
           ]
         },
@@ -620,7 +742,8 @@
           "title": "Leading Class Discussions",
           "questions": [
             {
-              "t": "What kinds of questions might lead to rich discussion in your particular classroom?"
+              "t": "What kinds of questions might lead to rich discussion in your particular classroom?",
+              "after": "These types of questions invite analysis"
             }
           ]
         },
@@ -631,16 +754,20 @@
           "note": "This lesson is only required if you teach 6th standard through 12th standard.",
           "questions": [
             {
-              "t": "How do Socratic Seminars and debates differ in purpose and tone?"
+              "t": "How do Socratic Seminars and debates differ in purpose and tone?",
+              "after": "Clear Resolution: Frame a claim"
             },
             {
-              "t": "What support do your students need to be successful in these more formal discussion formats?"
+              "t": "What support do your students need to be successful in these more formal discussion formats?",
+              "after": "Prepare students with sentence stems"
             },
             {
-              "t": "When in your curriculum might you incorporate a seminar or debate to deepen learning?"
+              "t": "When in your curriculum might you incorporate a seminar or debate to deepen learning?",
+              "after": "Prepare students with sentence stems"
             },
             {
-              "t": "How can you ensure all students participate meaningfully in these formats?"
+              "t": "How can you ensure all students participate meaningfully in these formats?",
+              "after": "Prepare students with sentence stems"
             }
           ]
         }

@@ -44,7 +44,7 @@ r = await t1.call('POST', '/api/submit', sub); ok(r.s === 400 && r.d.missing?.le
 ok(await fill(t1, qids(1, 8)), 'saved all module 1 answers');
 r = await t1.call('POST', '/api/paste', { qid: '1.1-3', chars: 240, preview: 'Attention is a limited resource that varies...' }); ok(r.s === 200, 'paste logged');
 r = await t1.call('POST', '/api/paste', { qid: '1.1-3', chars: 80, preview: 'second paste' });
-r = await t1.call('GET', '/api/state'); ok(r.d.pasted['1.1-3'] === 2 && Object.keys(r.d.answers).length === qids(1, 8).length, 'state returns answers + paste counts');
+r = await t1.call('GET', '/api/state'); ok(r.d.pasted === undefined && Object.keys(r.d.answers).length === qids(1, 8).length, 'state returns answers and no paste info');
 r = await t1.call('POST', '/api/submit', { ...sub, videoLink: 'not a url' }); ok(r.s === 400, 'bad video link rejected');
 r = await t1.call('POST', '/api/submit', sub); ok(r.s === 200 && r.d.reviewer && !r.d.resubmission && r.d.pasteCount === 1, `submitted -> reviewer ${r.d.reviewer}`);
 const first = r.d.reviewer; const id1 = r.d.id;

@@ -146,20 +146,16 @@ async function logout(req, env) {
 
 // ---------- learner data ----------
 async function getState(env, user) {
-  const [ans, prog, subs, pastes] = await Promise.all([
+  const [ans, prog, subs] = await Promise.all([
     env.DB.prepare('SELECT qid, text, updated_at FROM answers WHERE user_id = ?').bind(user.id).all(),
     env.DB.prepare('SELECT lesson_id FROM progress WHERE user_id = ?').bind(user.id).all(),
     env.DB.prepare('SELECT id, module, reviewer_name, is_resubmission, email_sent, created_at FROM submissions WHERE user_id = ? ORDER BY id DESC').bind(user.id).all(),
-    env.DB.prepare('SELECT qid, COUNT(*) n FROM paste_events WHERE user_id = ? GROUP BY qid').bind(user.id).all(),
   ]);
   const answers = {};
   for (const r of ans.results) answers[r.qid] = { t: r.text, u: r.updated_at };
-  const pasted = {};
-  for (const r of pastes.results) pasted[r.qid] = r.n;
   return json({
     user: publicUser(user),
     answers,
-    pasted,
     progress: prog.results.map((r) => r.lesson_id),
     submissions: subs.results.map((s) => ({ id: s.id, module: s.module, reviewer: s.reviewer_name, resubmission: !!s.is_resubmission, emailSent: !!s.email_sent, at: s.created_at })),
   });
