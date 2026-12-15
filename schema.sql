@@ -1,0 +1,85 @@
+-- RISE Teacher Certification: database schema (Cloudflare D1 / SQLite)
+
+CREATE TABLE IF NOT EXISTS users (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  email       TEXT NOT NULL UNIQUE,
+  name        TEXT NOT NULL,
+  campus      TEXT NOT NULL,
+  standard    INTEGER NOT NULL,          -- highest standard (grade) the teacher teaches, 1-12
+  created_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS codes (         -- one-time sign-in codes (hashed)
+  email       TEXT PRIMARY KEY,
+  code_hash   TEXT NOT NULL,
+  signup_json TEXT,                       -- name/campus/standard for first-time sign-ups
+  expires_at  INTEGER NOT NULL,
+  attempts    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS auth_requests ( -- for rate limiting code requests
+  email TEXT NOT NULL,
+  ip    TEXT,
+  at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_email ON auth_requests(email, at);
+CREATE INDEX IF NOT EXISTS idx_auth_ip ON auth_requests(ip, at);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash  TEXT PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  expires_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS answers (
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  qid         TEXT NOT NULL,              -- e.g. "1.2-4"
+  text        TEXT NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (user_id, qid)
+);
+
+CREATE TABLE IF NOT EXISTS paste_events (  -- every time text was pasted into an answer box
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  qid         TEXT NOT NULL,
+  at          INTEGER NOT NULL,
+  chars       INTEGER NOT NULL,
+  preview     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_paste_user ON paste_events(user_id, qid);
+
+CREATE TABLE IF NOT EXISTS progress (
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  lesson_id   TEXT NOT NULL,
+  done_at     INTEGER NOT NULL,
+  PRIMARY KEY (user_id, lesson_id)
+);
+
+CREATE TABLE IF NOT EXISTS submissions (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id         INTEGER NOT NULL REFERENCES users(id),
+  module          INTEGER NOT NULL,
+  video_link      TEXT NOT NULL,
+  went_well       TEXT NOT NULL,
+  would_change    TEXT NOT NULL,
+  feedback_req    TEXT NOT NULL,
+  is_resubmission INTEGER NOT NULL DEFAULT 0,
+  reviewer_name   TEXT NOT NULL,
+  reviewer_email  TEXT NOT NULL,
+  paste_count     INTEGER NOT NULL DEFAULT 0,
+  snapshot_json   TEXT NOT NULL,          -- questions + answers exactly as submitted
+  email_subject   TEXT,
+  email_html      TEXT,
+  email_sent      INTEGER NOT NULL DEFAULT 0,
+  email_attempts  INTEGER NOT NULL DEFAULT 0,
+  created_at      INTEGER NOT NULL,
+  sent_at         INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_sub_user ON submissions(user_id, module);
+
+CREATE TABLE IF NOT EXISTS meta (          -- reviewer rotation counter
+  key   TEXT PRIMARY KEY,
+  value INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO meta(key, value) VALUES ('rotation', 0);
