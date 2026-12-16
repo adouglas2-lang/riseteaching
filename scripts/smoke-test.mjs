@@ -93,7 +93,7 @@ r = await adm.call('POST', '/api/admin/reassign/' + id1, { reviewer: other }); o
 r = await adm.call('GET', '/api/admin/overview'); const re = r.d.submissions.find((x) => x.id === id1); ok(re.reviewer_name === other && re.review_status === 'pending' && re.email_sent === 1, 'reviewer changed, status reset to pending, email re-sent');
 r = await t3.call('POST', '/api/admin/reassign/' + id1, { reviewer: first }); ok(r.s === 403, 'reassign is admin only');
 const em = JSON.parse(execSync(`npx wrangler d1 execute riseteaching --local --json --command "SELECT email_html h FROM submissions WHERE id=${id1}"`, { encoding: 'utf8' }))[0].results[0].h;
-ok(em.includes('Hi ' + other) && em.includes('reassigned to you') && em.includes('/api/review/' + tok), 'new reviewer email greets them, says reassigned, keeps review links');
+ok(em.includes('Hi ' + other) && em.includes('reassigned to you') && em.includes('/#/review/' + tok) && em.includes('new evaluation to complete'), 'new reviewer email greets them, says reassigned, links to the evaluation page');
 // ---- reviewer rotation management ----
 r = await adm.call('GET', '/api/admin/reviewers'); ok(r.s === 200 && r.d.reviewers.length === 6 && r.d.nextId, 'reviewer list loads with 6 reviewers');
 r = await t3.call('GET', '/api/admin/reviewers'); ok(r.s === 403, 'reviewer management is admin only');
@@ -114,6 +114,35 @@ r = await adm.call('POST', '/api/admin/reviewers/1', { active: false }); ok(r.s 
 for (const x of (await adm.call('GET', '/api/admin/reviewers')).d.reviewers.filter((y) => !y.active)) await adm.call('POST', `/api/admin/reviewers/${x.id}`, { active: true });
 pg = await fetch(B + '/api/review/' + 'a'.repeat(32)); ok(pg.status === 404, 'unknown review link is 404');
 pg = await fetch(B + '/api/review/' + tok + '?s=hax', { method: 'POST' }); ok(pg.status === 400, 'unknown status via link rejected');
+// ---- evaluation written on the site ----
+const t4 = await signup(`t4-${stamp}@example.com`, 'Kavi Teacher', 'Bihar', 3);
+r = await t4.call('POST', '/api/submit', { ...sub, module: 7 }); ok(r.s === 200, 'teacher 4 submits module 7'); const id4 = r.d.id;
+const tok4 = JSON.parse(execSync(`npx wrangler d1 execute riseteaching --local --json --command "SELECT review_token t FROM submissions WHERE id=${id4}"`, { encoding: 'utf8' }))[0].results[0].t;
+const mail4 = JSON.parse(execSync(`npx wrangler d1 execute riseteaching --local --json --command "SELECT email_html h, email_subject s FROM submissions WHERE id=${id4}"`, { encoding: 'utf8' }))[0].results[0];
+ok(mail4.h.includes('/#/review/' + tok4) && mail4.s.includes('Kavi Teacher') && !mail4.h.includes('Students were engaged'), 'reviewer email is a short notice that links to the evaluation page');
+let ev = await fetch(B + '/api/eval/' + 'b'.repeat(32)); ok(ev.status === 404, 'unknown evaluation link is 404');
+ev = await fetch(B + '/api/eval/' + tok4); const ed = await ev.json();
+ok(ev.status === 200 && ed.teacher.name === 'Kavi Teacher' && ed.video === sub.videoLink && ed.wentWell === sub.wentWell && ed.module.n === 7, 'evaluation page data loads without sign-in');
+ok(ed.rubric.all.length === 8 && ed.rubric.all.some((x) => /cold calling/i.test(x)) && !ed.rubric.some, 'module 7 rubric is returned');
+ok(ed.cc.includes('headmaster.andruscampus@risingstaroutreach.org') && ed.cc.includes('principal.rsoi.bihar@risingstaroutreach.org') && !ed.cc.includes(ed.teacher.email), 'Bihar campus contacts are on the cc list');
+ok(!('email' in (ed.reviewer || {})), 'reviewer email is not exposed in page data');
+let pr = await t4.call('POST', '/api/eval/' + tok4, { status: 'bogus', text: 'x'.repeat(40) }); ok(pr.s === 400, 'bad result rejected');
+pr = await t4.call('POST', '/api/eval/' + tok4, { status: 'passed', text: 'too short' }); ok(pr.s === 400, 'empty evaluation rejected');
+pr = await t4.call('POST', '/api/eval/' + tok4, { status: 'passed', text: 'Great job chunking the lesson and using cold calls.' });
+ok(pr.s === 200 && pr.d.sent === true, 'evaluation saved and emailed to the teacher');
+const e4 = JSON.parse(execSync(`npx wrangler d1 execute riseteaching --local --json --command "SELECT eval_html h, eval_subject s, eval_cc c, eval_reply_to rt, eval_sent es, review_status st FROM submissions WHERE id=${id4}"`, { encoding: 'utf8' }))[0].results[0];
+ok(e4.es === 1 && e4.st === 'passed' && e4.s.includes('Passed') && e4.h.includes('Great job chunking') && e4.h.includes('please schedule a meeting with your principal'), 'teacher email carries the evaluation and the pass paragraph');
+ok(e4.c.includes('principal.rsoi.bihar@risingstaroutreach.org') && e4.rt && e4.c.includes(e4.rt), 'cc has campus contacts and the reviewer; reply-to is the reviewer');
+pr = await t4.call('POST', '/api/eval/' + tok4, { status: 'revise', text: 'Changing my mind after it was already sent.' }); ok(pr.s === 409, 'an evaluation cannot be sent twice');
+ev = await (await fetch(B + '/api/eval/' + tok4)).json(); ok(ev.evaluation.sent && ev.evaluation.status === 'passed', 'page shows the evaluation as sent');
+r = await adm.call('GET', '/api/admin/submission/' + id4); ok(r.d.submission.eval_sent === 1 && r.d.submission.eval_text.includes('Great job'), 'admin sees the sent evaluation');
+r = await adm.call('POST', '/api/admin/reassign/' + id4, { reviewer: 'Alex' }); ok(r.s === 400, 'sent evaluations cannot be reassigned');
+const t5 = await signup(`t5-${stamp}@example.com`, 'Mala Teacher', 'Tamil Nadu', 3);
+r = await t5.call('POST', '/api/submit', { ...sub, module: 7 }); const id5 = r.d.id;
+const tok5 = JSON.parse(execSync(`npx wrangler d1 execute riseteaching --local --json --command "SELECT review_token t FROM submissions WHERE id=${id5}"`, { encoding: 'utf8' }))[0].results[0].t;
+pr = await t5.call('POST', '/api/eval/' + tok5, { status: 'revise', text: 'Please add some cold calling and try again.' });
+const e5 = JSON.parse(execSync(`npx wrangler d1 execute riseteaching --local --json --command "SELECT eval_html h, eval_subject s, review_status st FROM submissions WHERE id=${id5}"`, { encoding: 'utf8' }))[0].results[0];
+ok(pr.s === 200 && e5.st === 'revise' && e5.s.includes('revision needed') && !e5.h.includes('schedule a meeting with your principal') && e5.h.includes('peeryheadmistress@') === false, 'needs-revision email has no pass paragraph');
 r = await t3.call('POST', '/api/auth/logout', {}); r = await t3.call('GET', '/api/state'); ok(r.d.user === null, 'logout ends session');
 console.log(`\n${pass} passed, ${fail} failed`); console.log('first-submission id', id1);
 process.exit(fail ? 1 : 0);

@@ -77,7 +77,17 @@ CREATE TABLE IF NOT EXISTS submissions (
   sent_at         INTEGER,
   review_status   TEXT NOT NULL DEFAULT 'pending',   -- pending | passed | revise
   reviewed_at     INTEGER,
-  review_token    TEXT                              -- secret in the reviewer's one-click links
+  review_token    TEXT,                             -- secret in the reviewer's link
+  eval_status     TEXT,                             -- 'passed' | 'revise' once the reviewer has sent the evaluation
+  eval_text       TEXT,
+  eval_subject    TEXT,
+  eval_html       TEXT,
+  eval_cc         TEXT,
+  eval_reply_to   TEXT,
+  eval_sent       INTEGER NOT NULL DEFAULT 0,
+  eval_attempts   INTEGER NOT NULL DEFAULT 0,
+  eval_sent_at    INTEGER,
+  eval_saved_at   INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_sub_token ON submissions(review_token);
 CREATE INDEX IF NOT EXISTS idx_sub_user ON submissions(user_id, module);

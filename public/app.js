@@ -90,6 +90,8 @@ async function route() {
   const r = currentRoute();
   renderChrome();
   let m;
+  document.body.classList.toggle('reviewing', r.startsWith('/review/'));
+  if ((m = r.match(/^\/review\/([a-f0-9]{32})$/))) return viewReview(m[1]);
   if (r === '/' || r === '') return viewHome();
   if (r === '/signin') return viewSignin();
   if (r === '/me') return viewMe();
@@ -507,6 +509,7 @@ async function viewAdminSub(id) {
 <p>${esc(s.email)} · ${esc(s.campus)} · highest standard ${s.standard}<br>Submitted ${fmtD(s.created_at)} · Reviewer: <strong>${esc(s.reviewer_name)}</strong> (${esc(s.reviewer_email)})<br>Reassign: ${reassignSel(s.id, s.reviewer_name)}<br>Status: ${stPill(s.review_status)}${s.reviewed_at ? ' on ' + fmtD(s.reviewed_at) : ''}
  <select id="stSel" aria-label="Change status">${Object.entries(ST).map(([v, t]) => `<option value="${v}"${s.review_status === v ? ' selected' : ''}>${t}</option>`).join('')}</select></p>
 <p><strong>Video:</strong> <a href="${esc(s.video_link)}" target="_blank" rel="noopener">${esc(s.video_link)}</a></p>
+${s.eval_status ? `<div class="card"><h3 style="margin-top:0">Evaluation (${s.eval_status === 'passed' ? 'Passed' : 'Needs revision'}) ${s.eval_sent ? '<span class="pill">emailed ' + fmtD(s.eval_sent_at) + '</span>' : '<span class="pill warn">not sent yet</span>'}</h3><div class="small">Cc: ${esc(s.eval_cc || 'none')}</div><div class="adq-a">${esc(s.eval_text).replace(/\n/g, '<br>')}</div></div>` : ''}
 <h3>About the lesson</h3><p><strong>What went well:</strong><br>${esc(s.went_well).replace(/\n/g, '<br>')}</p><p><strong>What they would change:</strong><br>${esc(s.would_change).replace(/\n/g, '<br>')}</p><p><strong>Feedback requested:</strong><br>${esc(s.feedback_req).replace(/\n/g, '<br>')}</p>`;
     if (d.history.length > 1) h += `<p class="small"><strong>All submissions for this module:</strong> ${d.history.map((x) => `<a href="#/admin/s/${x.id}">#${x.id} (${fmtDay(x.created_at)}, ${esc(ST[x.review_status])})</a>`).join(' · ')}</p>`;
     h += `<h2>Reflection answers${s.paste_count ? ` <span class="pill warn">${s.paste_count} with pasted text</span>` : ''}</h2>`;
@@ -521,6 +524,77 @@ async function viewAdminSub(id) {
     document.querySelectorAll('[data-reassign]').forEach((el) => el.onchange = () => doReassign(el.dataset.reassign, el.value, el.dataset.cur, async () => { AD.data = await api('/admin/overview'); viewAdminSub(id); }));
     $('#stSel').onchange = async (e) => { try { await api('/admin/status/' + id, { method: 'POST', body: { status: e.target.value } }); viewAdminSub(id); } catch (ex) { alert(ex.message); } };
   } catch (ex) { setMain(`<p><a href="#/admin">← Back</a></p><p class="err">${esc(ex.message)}</p>`); }
+}
+
+// ---------- evaluation page (reviewers; no sign-in, the link is the credential) ----------
+const nl = (t) => esc(t).replace(/\n/g, '<br>');
+async function viewReview(token) {
+  setMain('<p class="loading">Loading…</p>', 'Evaluation');
+  let d;
+  try { d = await api('/eval/' + token); } catch (ex) {
+    setMain(`<h1>Link not valid</h1><p>${esc(ex.message)} Please use the link from the email, or ask the RISE coordinator to resend it.</p>`, 'Evaluation');
+    return;
+  }
+  const ev = d.evaluation, rub = d.rubric;
+  const rubricHtml = (rub.all ? `<p><strong>To show mastery, the recorded lesson must meet all of these:</strong></p><ul class="rub">${rub.all.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '')
+    + (rub.some ? `<p><strong>In addition, it must meet at least ${rub.some.n} of these:</strong></p><ul class="rub">${rub.some.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
+  const qTotal = d.lessons.reduce((n, l) => n + l.items.length, 0);
+  const pasteBanner = !qTotal ? '' : d.pasteCount
+    ? `<div class="notice warn"><strong>Pasted text was detected in ${d.pasteCount} of ${qTotal} reflection answers.</strong> They are marked ⚠ below. Pasting is not blocked on the site, so please read these answers with extra care.</div>`
+    : `<div class="notice ok"><strong>No pasted text was detected</strong> in any of the ${qTotal} reflection answers.</div>`;
+  const answers = d.lessons.map((l) => `<h4>${esc(l.id)} ${esc(l.title)}</h4>` + l.items.map((it, i) =>
+    `<div class="adq"><div class="adq-q">${i + 1}. ${esc(it.q)}</div><div class="adq-a${it.pastes ? ' pasted' : ''}">${nl(it.a)}</div>${it.pastes ? `<div class="small">⚠ Pasted ${it.pastes}×, about ${it.pasteChars} characters${it.pasteSample ? '. Began: “' + esc(it.pasteSample) + '”' : ''}</div>` : ''}</div>`).join('')).join('');
+
+  let compose;
+  if (ev.sent) {
+    compose = `<div class="card"><h2>Evaluation sent</h2><p>Your evaluation (<strong>${ev.status === 'passed' ? 'Passed' : 'Needs revision'}</strong>) was emailed to ${esc(d.teacher.name)} on ${fmtD(ev.sentAt)}. Thank you!</p><div class="adq-a">${nl(ev.text)}</div></div>`;
+  } else {
+    compose = `<div class="card" id="compose"><h2>Your evaluation</h2>
+${ev.saved ? '<div class="notice">Your evaluation was saved but the email has not gone out yet. Press Send to try again.</div>' : ''}
+<form id="evForm">
+<fieldset class="res"><legend>Result</legend>
+<label><input type="radio" name="status" value="passed"${ev.status === 'passed' ? ' checked' : ''}> Passed</label>
+<label><input type="radio" name="status" value="revise"${ev.status === 'revise' ? ' checked' : ''}> Needs revision</label></fieldset>
+<label for="evText"><strong>Message to ${esc(d.teacher.name)}</strong></label>
+<textarea id="evText" rows="12" placeholder="Write your evaluation here. Address the rubric and the feedback the teacher asked for.">${esc(ev.text)}</textarea>
+<p class="small" id="passNote" hidden>Because you chose Passed, the site adds the standard note about scheduling a meeting with the principal at the end of the email.</p>
+<div class="notice"><strong>When you press Send, the site emails the teacher.</strong><br>
+From: ${esc(d.from)}<br>To: ${esc(d.teacher.name)} (${esc(d.teacher.email)})<br>Cc: ${d.cc.length ? d.cc.map(esc).join(', ') : 'nobody else'}<br>Replies go to you.</div>
+<p class="err" id="evErr" role="alert"></p>
+<button class="btn" id="evSend" type="submit">Send evaluation</button>
+</form></div>`;
+  }
+
+  setMain(`<p class="crumb">RISE evaluation · ${esc(d.reviewer.name)}</p>
+<h1>Evaluate ${esc(d.teacher.name)}: Module ${d.module.n}</h1>
+<p class="lede">${esc(d.module.title)} · ${esc(d.teacher.campus)} · submitted ${fmtD(d.submittedAt)}${d.isResubmission ? ' · <strong>resubmission</strong>' + (d.prevAt ? ' (previous: ' + fmtDay(d.prevAt) + ')' : '') : ''}</p>
+<div class="card"><h2>1. Watch the video</h2><p><a class="btn" href="${esc(d.video)}" target="_blank" rel="noopener noreferrer">Open the video in a new tab</a></p><p class="small">${esc(d.video)}</p></div>
+<div class="card"><h2>2. Rubric for Module ${d.module.n}</h2>${rubricHtml}${rub.intro ? `<p class="small">${esc(rub.intro)}</p>` : ''}<p class="small"><a href="${esc(rub.url)}" target="_blank" rel="noopener noreferrer">Open the full rubric document</a></p></div>
+<div class="card"><h2>3. The teacher's reflection on this lesson</h2>
+<p><strong>What went well</strong></p><div class="adq-a">${nl(d.wentWell)}</div>
+<p><strong>What they would change if they taught it again</strong></p><div class="adq-a">${nl(d.wouldChange)}</div>
+<p><strong>Feedback they asked you for</strong></p><div class="adq-a">${nl(d.feedbackRequest)}</div></div>
+${qTotal ? `<div class="card"><h2>4. Reflection questions</h2><p class="small">Please check that the answers are thoughtful and the teacher's own.</p>${pasteBanner}<details><summary>Show all ${qTotal} reflection answers</summary>${answers}</details></div>` : ''}
+${compose}`, 'Evaluate ' + d.teacher.name);
+
+  const form = $('#evForm');
+  if (!form) return;
+  const note = () => { $('#passNote').hidden = !(form.status.value === 'passed'); };
+  form.querySelectorAll('input[name=status]').forEach((r) => r.onchange = note); note();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const status = form.status.value, text = $('#evText').value.trim();
+    const errEl = $('#evErr'); errEl.textContent = '';
+    if (!status) { errEl.textContent = 'Please choose Passed or Needs revision.'; return; }
+    if (text.length < 20) { errEl.textContent = 'Please write your evaluation before sending.'; return; }
+    if (!confirm(`Send this evaluation (${status === 'passed' ? 'Passed' : 'Needs revision'}) to ${d.teacher.name} now? It cannot be edited after it is sent.`)) return;
+    const btn = $('#evSend'); btn.disabled = true; btn.textContent = 'Sending…';
+    try {
+      const r = await api('/eval/' + token, { method: 'POST', body: { status, text } });
+      if (r.sent) viewReview(token);
+      else { errEl.textContent = 'Your evaluation was saved, but the email could not be sent just now. The site will keep retrying automatically, so you do not need to do anything.'; btn.textContent = 'Saved'; }
+    } catch (ex) { errEl.textContent = ex.message; btn.disabled = false; btn.textContent = 'Send evaluation'; }
+  };
 }
 
 function hookEmbeds() { /* embeds are plain iframes written at build time */ }

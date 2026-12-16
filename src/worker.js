@@ -1,6 +1,7 @@
 import QUESTIONS from '../content/questions.json';
-import { CAMPUSES, ADMIN_EMAILS } from './config.js';
-import { sendMail, loginEmail, reviewerEmail } from './email.js';
+import RUBRICS from '../content/rubrics.json';
+import { CAMPUSES, ADMIN_EMAILS, CAMPUS_CC, LINKS } from './config.js';
+import { sendMail, loginEmail, reviewerEmail, teacherEvaluationEmail } from './email.js';
 
 const enc = new TextEncoder();
 const SESSION_DAYS = 60;
@@ -276,8 +277,7 @@ async function submit(env, user, body) {
   const token = randHex(16);
   const base = (env.SITE_URL || 'https://riseteaching.org').replace(/\/$/, '');
   const mail = reviewerEmail({
-    reviewer, user, mod: req.mod, video, wentWell, wouldChange, feedbackReq, isRe, prevAt, lessons,
-    siteUrl: env.SITE_URL || 'riseteaching.org', reviewUrl: `${base}/api/review/${token}`,
+    reviewer, user, mod: req.mod, isRe, prevAt, reviewUrl: `${base}/#/review/${token}`,
   });
   const now = Date.now();
   const ins = await env.DB.prepare(
@@ -307,6 +307,10 @@ async function retryUnsent(env) {
     'SELECT id FROM submissions WHERE email_sent = 0 AND email_attempts < 30 AND created_at > ? ORDER BY id LIMIT 20'
   ).bind(Date.now() - 7 * 86400e3).all();
   for (const r of rows.results) await deliverSubmission(env, r.id);
+  const ev = await env.DB.prepare(
+    'SELECT id FROM submissions WHERE eval_status IS NOT NULL AND eval_sent = 0 AND eval_attempts < 30 AND eval_saved_at > ? ORDER BY id LIMIT 20'
+  ).bind(Date.now() - 7 * 86400e3).all();
+  for (const r of ev.results) await deliverEvaluation(env, r.id);
 }
 
 // ---------- review links (reviewers, no sign-in) ----------
@@ -341,6 +345,91 @@ ${note}
 ${!note && STATUSES[pre] && pre !== s.review_status ? `<p>Mark this submission as <strong>${htmlEsc(STATUSES[pre])}</strong>?</p>` : ''}
 <div>${form('passed', 'p', 'Passed')}${form('revise', 'r', 'Needs revision')}${form('pending', 'u', 'Back to pending')}</div>
 <p style="font-size:.85rem;color:#666">This only updates the RISE site's tracker. It does not email the teacher.</p>`);
+}
+
+// ---------- evaluations written on the site (reviewers, no sign-in; the token is the credential) ----------
+const EVAL_FROM = 'admin@riseteaching.org';
+const isToken = (t) => /^[a-f0-9]{32}$/.test(t);
+
+function evalCcList(campus, reviewerEmail, teacherEmail) {
+  const seen = new Set([String(teacherEmail).toLowerCase()]);
+  const out = [];
+  for (const e of [...(CAMPUS_CC[campus] || []), reviewerEmail]) {
+    const k = String(e || '').toLowerCase();
+    if (k && !seen.has(k)) { seen.add(k); out.push(e); }
+  }
+  return out;
+}
+
+async function evalGet(env, token) {
+  if (!isToken(token)) return err('This link is not valid.', 404);
+  const s = await env.DB.prepare(
+    `SELECT s.*, u.name uname, u.email uemail, u.campus, u.standard FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.review_token = ?`
+  ).bind(token).first();
+  if (!s) return err('This link is not valid.', 404);
+  const mod = MODULES.find((m) => m.n === s.module);
+  let lessons = [];
+  try { lessons = JSON.parse(s.snapshot_json); } catch { /* ignore */ }
+  const prev = await env.DB.prepare('SELECT created_at FROM submissions WHERE user_id = ? AND module = ? AND id < ? ORDER BY id DESC LIMIT 1').bind(s.user_id, s.module, s.id).first();
+  return json({
+    module: { n: s.module, title: mod ? mod.title : '' },
+    teacher: { name: s.uname, email: s.uemail, campus: s.campus, standard: s.standard },
+    reviewer: { name: s.reviewer_name },
+    video: s.video_link,
+    wentWell: s.went_well, wouldChange: s.would_change, feedbackRequest: s.feedback_req,
+    isResubmission: !!s.is_resubmission, prevAt: prev ? prev.created_at : null,
+    submittedAt: s.created_at, pasteCount: s.paste_count,
+    lessons,
+    rubric: { intro: RUBRICS.intro, ...(RUBRICS.modules[String(s.module)] || {}), url: LINKS.rubrics },
+    cc: evalCcList(s.campus, s.reviewer_email, s.uemail),
+    from: EVAL_FROM,
+    evaluation: {
+      status: s.eval_status || null, text: s.eval_text || '', sent: !!s.eval_sent, sentAt: s.eval_sent_at || null,
+      saved: !!s.eval_status,
+    },
+  });
+}
+
+async function evalPost(env, token, body) {
+  if (!isToken(token)) return err('This link is not valid.', 404);
+  const status = String(body.status || '');
+  const text = clean(body.text, 20000);
+  if (status !== 'passed' && status !== 'revise') return err('Please choose Passed or Needs revision.');
+  if (text.length < 20) return err('Please write your evaluation for the teacher before sending.');
+  const s = await env.DB.prepare(
+    `SELECT s.id, s.module, s.reviewer_name, s.reviewer_email, s.eval_sent, u.name uname, u.email uemail, u.campus
+     FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.review_token = ?`
+  ).bind(token).first();
+  if (!s) return err('This link is not valid.', 404);
+  if (s.eval_sent) return err('This evaluation has already been sent to the teacher.', 409);
+  const mod = MODULES.find((m) => m.n === s.module);
+  const cc = evalCcList(s.campus, s.reviewer_email, s.uemail);
+  const mail = teacherEvaluationEmail({
+    teacher: { name: s.uname }, reviewer: { name: s.reviewer_name }, mod: { n: s.module, title: mod ? mod.title : '' }, status, text,
+  });
+  const now = Date.now();
+  await env.DB.prepare(
+    `UPDATE submissions SET eval_status = ?, eval_text = ?, eval_subject = ?, eval_html = ?, eval_cc = ?, eval_reply_to = ?, eval_saved_at = ?, review_status = ?, reviewed_at = ?
+     WHERE id = ? AND eval_sent = 0`
+  ).bind(status, text, mail.subject, mail.html, cc.join(','), s.reviewer_email, now, status, now, s.id).run();
+  const sent = await deliverEvaluation(env, s.id);
+  return json({ ok: true, sent, cc });
+}
+
+async function deliverEvaluation(env, id) {
+  const s = await env.DB.prepare(
+    'SELECT s.*, u.email uemail FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.id = ?'
+  ).bind(id).first();
+  if (!s || s.eval_sent) return !!(s && s.eval_sent);
+  if (!s.eval_html) return false;
+  const r = await sendMail(env, { to: s.uemail, subject: s.eval_subject, html: s.eval_html, from: EVAL_FROM, replyTo: s.eval_reply_to, cc: s.eval_cc || undefined });
+  if (r.ok) {
+    await env.DB.prepare('UPDATE submissions SET eval_sent = 1, eval_sent_at = ?, eval_attempts = eval_attempts + 1 WHERE id = ? AND eval_sent = 0').bind(Date.now(), id).run();
+    return true;
+  }
+  console.log('evaluation email failed for submission', id, r.error);
+  await env.DB.prepare('UPDATE submissions SET eval_attempts = eval_attempts + 1 WHERE id = ?').bind(id).run();
+  return false;
 }
 
 // ---------- admin ----------
@@ -382,7 +471,7 @@ async function adminOverview(env) {
 
 async function adminSubmission(env, id) {
   const s = await env.DB.prepare(
-    `SELECT s.id, s.module, s.video_link, s.went_well, s.would_change, s.feedback_req, s.is_resubmission, s.reviewer_name, s.reviewer_email, s.paste_count, s.snapshot_json, s.email_sent, s.created_at, s.review_status, s.reviewed_at,
+    `SELECT s.id, s.module, s.video_link, s.went_well, s.would_change, s.feedback_req, s.is_resubmission, s.reviewer_name, s.reviewer_email, s.paste_count, s.snapshot_json, s.email_sent, s.created_at, s.review_status, s.reviewed_at, s.eval_status, s.eval_text, s.eval_sent, s.eval_sent_at, s.eval_cc,
             u.id uid, u.name, u.email, u.campus, u.standard
      FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`
   ).bind(id).first();
@@ -410,20 +499,17 @@ async function adminReassign(env, id, body) {
   ).bind(id).first();
   if (!s) return err('Not found', 404);
   if (s.reviewer_email.toLowerCase() === to.email.toLowerCase()) return err(`Already assigned to ${to.name}.`);
+  if (s.eval_sent) return err('The evaluation for this submission has already been sent to the teacher, so it cannot be reassigned.');
   const mod = MODULES.find((m) => m.n === s.module);
-  let lessons = [];
-  try { lessons = JSON.parse(s.snapshot_json); } catch { /* ignore */ }
   const prev = await env.DB.prepare('SELECT created_at FROM submissions WHERE user_id = ? AND module = ? AND id < ? ORDER BY id DESC LIMIT 1').bind(s.user_id, s.module, id).first();
   const base = (env.SITE_URL || 'https://riseteaching.org').replace(/\/$/, '');
   const mail = reviewerEmail({
     reviewer: to, user: { name: s.uname, email: s.uemail, campus: s.campus, standard: s.standard }, mod,
-    video: s.video_link, wentWell: s.went_well, wouldChange: s.would_change, feedbackReq: s.feedback_req,
-    isRe: !!s.is_resubmission, prevAt: prev ? prev.created_at : null, lessons,
-    siteUrl: env.SITE_URL || 'riseteaching.org', reviewUrl: s.review_token ? `${base}/api/review/${s.review_token}` : '',
-    reassigned: s.reviewer_name,
+    isRe: !!s.is_resubmission, prevAt: prev ? prev.created_at : null,
+    reviewUrl: s.review_token ? `${base}/#/review/${s.review_token}` : '', reassigned: s.reviewer_name,
   });
   await env.DB.prepare(
-    `UPDATE submissions SET reviewer_name = ?, reviewer_email = ?, email_subject = ?, email_html = ?, email_sent = 0, email_attempts = 0, sent_at = NULL, review_status = 'pending', reviewed_at = NULL WHERE id = ?`
+    `UPDATE submissions SET reviewer_name = ?, reviewer_email = ?, email_subject = ?, email_html = ?, email_sent = 0, email_attempts = 0, sent_at = NULL, review_status = 'pending', reviewed_at = NULL, eval_status = NULL, eval_text = NULL, eval_subject = NULL, eval_html = NULL, eval_cc = NULL, eval_reply_to = NULL, eval_attempts = 0, eval_saved_at = NULL WHERE id = ?`
   ).bind(to.name, to.email, mail.subject, mail.html, id).run();
   const sent = await deliverSubmission(env, id);
   return json({ ok: true, reviewer: to.name, emailSent: sent });
@@ -526,6 +612,10 @@ async function handle(req, env) {
 
   let rv;
   if ((rv = path.match(/^\/api\/review\/([a-f0-9]+)$/)) && (method === 'GET' || method === 'POST')) return reviewLink(env, rv[1], method, url);
+  if ((rv = path.match(/^\/api\/eval\/([a-f0-9]+)$/))) {
+    if (method === 'GET') return evalGet(env, rv[1]);
+    if (method === 'POST') return evalPost(env, rv[1], body);
+  }
   if (path === '/api/auth/start' && method === 'POST') return authStart(env, body);
   if (path === '/api/auth/code' && method === 'POST') return authCode(req, env, body);
   if (path === '/api/auth/verify' && method === 'POST') return authVerify(req, env, body);
@@ -556,6 +646,7 @@ async function handle(req, env) {
     if (path === '/api/admin/export.csv' && method === 'GET') return adminCsv(env);
     if ((m = path.match(/^\/api\/admin\/submission\/(\d+)$/)) && method === 'GET') return adminSubmission(env, parseInt(m[1], 10));
     if ((m = path.match(/^\/api\/admin\/status\/(\d+)$/)) && method === 'POST') return adminSetStatus(env, parseInt(m[1], 10), body);
+    if ((m = path.match(/^\/api\/admin\/resend-eval\/(\d+)$/)) && method === 'POST') return json({ ok: await deliverEvaluation(env, parseInt(m[1], 10)) });
     if ((m = path.match(/^\/api\/admin\/resend\/(\d+)$/)) && method === 'POST') {
       const ok = await deliverSubmission(env, parseInt(m[1], 10));
       return json({ ok });

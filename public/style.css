@@ -170,3 +170,15 @@ td select{margin-top:4px}
 .adq-a.pasted{border-left:3px solid #e08a00}
 tr.out td{opacity:.6}
 .link-btn:disabled{opacity:.3;cursor:default}
+
+/* evaluation page (reviewers) */
+body.reviewing #nav,body.reviewing #menuBtn{display:none}
+body.reviewing .shell{grid-template-columns:minmax(0,1fr)}
+ul.rub{margin:.3em 0 1em 1.2em;padding:0}
+ul.rub li{margin:.25em 0}
+.notice.warn{background:var(--amber-l);border-left-color:var(--amber)}
+.notice.ok{background:var(--green-l);border-left-color:var(--green)}
+fieldset.res{border:1px solid var(--line);border-radius:10px;margin:0 0 14px;padding:8px 14px}
+fieldset.res label{display:inline-block;margin-right:22px;font-weight:600}
+#evText{width:100%;min-height:220px}
+details>summary{cursor:pointer;font-weight:600;color:var(--teal-d);margin:6px 0}

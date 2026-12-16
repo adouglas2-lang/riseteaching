@@ -56,3 +56,18 @@ a module, submit, and check the email arrives. Then restore the reviewers and de
 - Pasting is allowed but logged quietly (how many times, how many characters, the first 200 characters).
   Teachers are not told; reviewers see it in the email.
 - Lesson 4.4 is only required for teachers whose highest standard is 4 or above, and 6.5 for 6 or above.
+
+## Evaluations written on the site (added Dec 2026)
+
+Reviewers now get a short "you have a new evaluation to complete" email linking to `#/review/<token>`.
+That page shows the video, the module's rubric (`content/rubrics.json`), the teacher's three answers and
+reflection answers, and a box to write the evaluation. Pressing Send makes the site email the teacher
+From admin@riseteaching.org, Reply-To the reviewer, Cc the campus contacts (`CAMPUS_CC`) and the reviewer.
+
+To deploy:
+1. `npx wrangler d1 execute riseteaching --remote --file=migrations/003-evaluations.sql`
+2. In Gmail (adouglas2@gmail.com) add `admin@riseteaching.org` under Settings > Accounts > Send mail as
+   (smtp.gmail.com, port 587, an app password), and in Cloudflare Email Routing forward admin@ to adouglas2@gmail.com.
+3. Paste the new `apps-script/Code.gs` into the Apps Script project, then Deploy > Manage deployments > edit > New version.
+   Approve the new Gmail permission when asked.
+4. `npm run deploy`

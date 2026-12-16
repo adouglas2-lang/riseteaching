@@ -1,0 +1,118 @@
+{
+  "intro": "The final lesson should show mastery, not simply competence. If any of the required criteria are not met, have the teacher work with their mentor teacher to design and record another lesson.",
+  "modules": {
+    "1": {
+      "all": [
+        "Lesson should be broken into chunks of 10-15 minutes, where students are switching modes of learning",
+        "Students are not copying word-for-word what the teacher says or writes",
+        "At least one activity must involve students getting out of their chairs, even if only briefly",
+        "Students should be actively thinking in this class more than the teacher is",
+        "Teacher must incorporate group work at some point in the lesson",
+        "Group work should be structured in a way that keeps students engaged. If a student gets off task, the teacher must intervene quickly to bring them back."
+      ]
+    },
+    "2": {
+      "all": [
+        "Lesson should be broken into chunks of 10-15 minutes, where students are switching modes of learning",
+        "Students are not copying word-for-word what the teacher says or writes",
+        "Teacher must do some kind of active, hands-on activity",
+        "Students should be actively thinking in this class more than the teacher is",
+        "Teacher explicitly reviews content from a previous class",
+        "Teacher gives at least one helpful hint for how to remember something they learned that day"
+      ]
+    },
+    "3": {
+      "all": [
+        "Lesson should be broken into chunks of 10-15 minutes, where students are switching modes of learning",
+        "Students are not copying word-for-word what the teacher says or writes",
+        "Students should be actively thinking in this class more than the teacher is",
+        "Teacher explicitly reviews content from a previous class",
+        "Teacher starts class with a question or problem designed to spark student curiosity"
+      ],
+      "some": {
+        "n": 2,
+        "items": [
+          "Teacher gives at least one helpful hint for how to remember something they learned that day",
+          "Teacher does an activity where students are writing independently (not during lecture)",
+          "Students are given a chance to explain their thoughts or answers to a peer",
+          "Students engage in a categorization activity"
+        ]
+      }
+    },
+    "4": {
+      "all": [
+        "Lesson should be broken into chunks of 10-15 minutes, where students are switching modes of learning",
+        "Students are not copying word-for-word what the teacher says or writes",
+        "Students should be actively thinking in this class more than the teacher is",
+        "Teacher explicitly reviews content from a previous class",
+        "Lesson should have a clear learning objective that is communicated to the class",
+        "The teacher finds a way to assess knowledge either throughout the lesson or through an exit ticket"
+      ],
+      "some": {
+        "n": 2,
+        "items": [
+          "Teacher gives at least one helpful hint for how to remember something they learned that day",
+          "Teacher does an activity where students are writing independently (not during lecture)",
+          "Students are given a chance to explain their thoughts or answers to a peer",
+          "Students engage in a categorization activity",
+          "Teacher starts class with a question or problem designed to spark student curiosity",
+          "Teacher incorporates some technology into their lesson that enhances student learning"
+        ]
+      }
+    },
+    "5": {
+      "all": [
+        "Lesson should be broken into chunks of 10-15 minutes, where students are switching modes of learning",
+        "Students are not copying word-for-word what the teacher says or writes",
+        "Students should be actively thinking in this class more than the teacher is",
+        "Teacher explicitly reviews content from a previous class",
+        "The teacher finds a way to assess knowledge either throughout the lesson or through an exit ticket"
+      ],
+      "some": {
+        "n": 2,
+        "items": [
+          "Teacher gives at least one helpful hint for how to remember something they learned that day",
+          "Teacher does an activity where students are writing independently (not during lecture)",
+          "Students are given a chance to explain their thoughts or answers to a peer",
+          "Students engage in a categorization activity",
+          "Teacher starts class with a question or problem designed to spark student curiosity",
+          "Teacher incorporates some technology into their lesson that enhances student learning"
+        ]
+      }
+    },
+    "6": {
+      "all": [
+        "Lesson should be broken into chunks of 10-15 minutes, where students are switching modes of learning",
+        "Students are not copying word-for-word what the teacher says or writes",
+        "Students should be actively thinking in this class more than the teacher is",
+        "Teacher explicitly reviews content from a previous class",
+        "The teacher finds a way to assess knowledge either throughout the lesson or through an exit ticket",
+        "Teacher should use cold calling for at least part of the lesson",
+        "Teacher should respond to at least some student answers using follow-up questions"
+      ],
+      "some": {
+        "n": 2,
+        "items": [
+          "Teacher gives at least one helpful hint for how to remember something they learned that day",
+          "Teacher does an activity where students are writing independently (not during lecture)",
+          "Students are given a chance to explain their thoughts or answers to a peer",
+          "Students engage in a categorization activity",
+          "Teacher starts class with a question or problem designed to spark student curiosity",
+          "Teacher incorporates some technology into their lesson that enhances student learning"
+        ]
+      }
+    },
+    "7": {
+      "all": [
+        "Lesson should be broken into chunks of 10-15 minutes, where students are switching modes of learning",
+        "Students are not copying word-for-word what the teacher says or writes",
+        "Students should be actively thinking in this class more than the teacher is",
+        "Teacher explicitly reviews content from a previous class",
+        "The teacher finds a way to assess knowledge either throughout the lesson or through an exit ticket",
+        "Teacher should use cold calling for at least part of the lesson",
+        "Teacher should respond to at least some student answers using follow-up questions",
+        "Teacher should incorporate some kind of active review (review game, group test, or other formative assessment)"
+      ]
+    }
+  }
+}
