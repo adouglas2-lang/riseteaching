@@ -419,10 +419,17 @@ function drawAdmin() {
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { AD.tab = b.dataset.tab; drawAdmin(); });
   document.querySelectorAll('[data-f]').forEach((el) => el.onchange = el.oninput = () => { f[el.dataset.f] = el.value; const pos = el.selectionStart; drawAdmin(); const n = document.querySelector(`[data-f="${el.dataset.f}"]`); if (n && el.tagName === 'INPUT') { n.focus(); try { n.setSelectionRange(pos, pos); } catch { /* ignore */ } } });
   document.querySelectorAll('[data-resend]').forEach((b) => b.onclick = async () => { b.textContent = '…'; try { const r = await api('/admin/resend/' + b.dataset.resend, { method: 'POST', body: {} }); b.textContent = r.ok ? 'sent' : 'failed'; } catch { b.textContent = 'failed'; } });
+  document.querySelectorAll('[data-reassign]').forEach((el) => el.onchange = () => doReassign(el.dataset.reassign, el.value, el.dataset.cur, async (ok) => { if (ok) { AD.data = await api('/admin/overview'); } drawAdmin(); }));
   document.querySelectorAll('[data-quick]').forEach((el) => el.onchange = async () => {
     const [id] = el.dataset.quick.split(':');
     try { await api('/admin/status/' + id, { method: 'POST', body: { status: el.value } }); const x = AD.data.submissions.find((y) => String(y.id) === id); if (x) x.review_status = el.value; drawAdmin(); } catch (ex) { alert(ex.message); }
   });
+}
+const reassignSel = (id, cur) => `<select data-reassign="${id}" data-cur="${esc(cur)}" aria-label="Reassign to another reviewer"><option value="">Reassign…</option>${AD.data.activeReviewers.filter((n) => n !== cur).map((n) => `<option>${esc(n)}</option>`).join('')}</select>`;
+async function doReassign(id, to, cur, after) {
+  if (!to) return;
+  if (!confirm(`Reassign this submission from ${cur} to ${to}?\n\n${to} will be emailed the submission, and the status goes back to Pending.`)) { after(false); return; }
+  try { const r = await api('/admin/reassign/' + id, { method: 'POST', body: { reviewer: to } }); if (!r.emailSent) alert(`Reassigned to ${to}, but the email did not send yet. It will retry automatically, or use Resend.`); after(true); } catch (ex) { alert(ex.message); after(false); }
 }
 function adminSubs(d, f) {
   const names = [...new Set(d.submissions.map((x) => x.reviewer_name))].sort();
@@ -433,7 +440,7 @@ function adminSubs(d, f) {
   if (!rows.length) return h + '<p>No submissions match.</p>';
   h += '<div style="overflow:auto"><table><thead><tr><th>#</th><th>Teacher</th><th>Campus</th><th>Module</th><th>Reviewer</th><th>Submitted</th><th>Status</th><th>Pasted</th><th>Email</th></tr></thead><tbody>';
   for (const x of rows) {
-    h += `<tr><td><a href="#/admin/s/${x.id}">${x.id}</a></td><td><a href="#/admin/s/${x.id}">${esc(x.name)}</a><br><span class="small">${esc(x.email)}</span></td><td>${esc(x.campus)}</td><td>${x.module}${x.is_resubmission ? ' (re)' : ''}</td><td>${esc(x.reviewer_name)}</td><td>${fmtD(x.created_at)}</td>
+    h += `<tr><td><a href="#/admin/s/${x.id}">${x.id}</a></td><td><a href="#/admin/s/${x.id}">${esc(x.name)}</a><br><span class="small">${esc(x.email)}</span></td><td>${esc(x.campus)}</td><td>${x.module}${x.is_resubmission ? ' (re)' : ''}</td><td>${esc(x.reviewer_name)}<br>${reassignSel(x.id, x.reviewer_name)}</td><td>${fmtD(x.created_at)}</td>
 <td>${stPill(x.review_status)}<br><select data-quick="${x.id}:s" aria-label="Change status">${Object.entries(ST).map(([v, t]) => `<option value="${v}"${x.review_status === v ? ' selected' : ''}>${t}</option>`).join('')}</select>${x.reviewed_at ? `<br><span class="small">${fmtDay(x.reviewed_at)}</span>` : ''}</td>
 <td>${x.paste_count || ''}</td><td>${x.email_sent ? '<span class="pill ok">sent</span>' : `<span class="pill warn">not sent (${x.email_attempts})</span> <button class="link-btn" data-resend="${x.id}">resend</button>`}</td></tr>`;
   }
@@ -458,12 +465,13 @@ function adminReviewers(d) {
 }
 async function viewAdminSub(id) {
   if (!S.user || !S.user.admin) { setMain('<h1>Not available</h1>'); return; }
+  if (!AD.data) { try { AD.data = await api('/admin/overview'); } catch { /* ignore */ } }
   setMain('<p class="loading">Loading…</p>', 'Submission');
   try {
     const d = await api('/admin/submission/' + id);
     const s = d.submission;
     let h = `<p><a href="#/admin">← All submissions</a></p><h1>${esc(s.name)}: Module ${s.module}${s.is_resubmission ? ' (resubmission)' : ''}</h1>
-<p>${esc(s.email)} · ${esc(s.campus)} · highest standard ${s.standard}<br>Submitted ${fmtD(s.created_at)} · Reviewer: <strong>${esc(s.reviewer_name)}</strong> (${esc(s.reviewer_email)})<br>Status: ${stPill(s.review_status)}${s.reviewed_at ? ' on ' + fmtD(s.reviewed_at) : ''}
+<p>${esc(s.email)} · ${esc(s.campus)} · highest standard ${s.standard}<br>Submitted ${fmtD(s.created_at)} · Reviewer: <strong>${esc(s.reviewer_name)}</strong> (${esc(s.reviewer_email)})<br>Reassign: ${reassignSel(s.id, s.reviewer_name)}<br>Status: ${stPill(s.review_status)}${s.reviewed_at ? ' on ' + fmtD(s.reviewed_at) : ''}
  <select id="stSel" aria-label="Change status">${Object.entries(ST).map(([v, t]) => `<option value="${v}"${s.review_status === v ? ' selected' : ''}>${t}</option>`).join('')}</select></p>
 <p><strong>Video:</strong> <a href="${esc(s.video_link)}" target="_blank" rel="noopener">${esc(s.video_link)}</a></p>
 <h3>About the lesson</h3><p><strong>What went well:</strong><br>${esc(s.went_well).replace(/\n/g, '<br>')}</p><p><strong>What they would change:</strong><br>${esc(s.would_change).replace(/\n/g, '<br>')}</p><p><strong>Feedback requested:</strong><br>${esc(s.feedback_req).replace(/\n/g, '<br>')}</p>`;
@@ -477,6 +485,7 @@ async function viewAdminSub(id) {
       });
     }
     setMain(h, 'Submission ' + id);
+    document.querySelectorAll('[data-reassign]').forEach((el) => el.onchange = () => doReassign(el.dataset.reassign, el.value, el.dataset.cur, async () => { AD.data = await api('/admin/overview'); viewAdminSub(id); }));
     $('#stSel').onchange = async (e) => { try { await api('/admin/status/' + id, { method: 'POST', body: { status: e.target.value } }); viewAdminSub(id); } catch (ex) { alert(ex.message); } };
   } catch (ex) { setMain(`<p><a href="#/admin">← Back</a></p><p class="err">${esc(ex.message)}</p>`); }
 }

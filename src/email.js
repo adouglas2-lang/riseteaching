@@ -42,7 +42,7 @@ const fmtDate = (ms) =>
 
 // Builds the email a reviewer receives when a teacher submits a module.
 export function reviewerEmail(p) {
-  const { reviewer, user, mod, video, wentWell, wouldChange, feedbackReq, isRe, prevAt, lessons, siteUrl, reviewUrl } = p;
+  const { reviewer, user, mod, video, wentWell, wouldChange, feedbackReq, isRe, prevAt, lessons, siteUrl, reviewUrl, reassigned } = p;
   const subject = isRe ? `Video Resubmission from ${user.name}` : `New RISE Video Submitted by ${user.name}`;
 
   const pasteTotal = lessons.reduce((n, l) => n + l.items.filter((i) => i.pastes > 0).length, 0);
@@ -51,11 +51,12 @@ export function reviewerEmail(p) {
     ? `<p style="background:#fff4e0;border-left:4px solid #e08a00;padding:10px 12px"><strong>Pasted text was detected in ${pasteTotal} of ${qTotal} reflection answers.</strong> Those answers are marked with ⚠ below, with the start of what was pasted. Pasting is not blocked on the site, so please read these answers with extra care.</p>`
     : `<p style="background:#eaf6ec;border-left:4px solid #3a8f4b;padding:10px 12px"><strong>No pasted text was detected</strong> in any of the ${qTotal} reflection answers.</p>`;
 
-  const intro = isRe
+  const reNote = reassigned ? `<p style="background:#eef3f7;padding:8px 12px;border-radius:4px"><em>This submission was reassigned to you. It was originally assigned to ${esc(reassigned)}.</em></p>` : '';
+  const intro = (reassigned ? '' : '') + (isRe
     ? `<p>Hi ${esc(reviewer.name)},</p>
 <p>A teacher just resubmitted a RISE video for evaluation. Note that <strong><u>this is a resubmission</u></strong> after their original submission${prevAt ? ' (' + esc(fmtDate(prevAt)) + ')' : ''} did not receive a passing evaluation. You were the reviewer for their previous submission. The details are below:</p>`
     : `<p>Hi ${esc(reviewer.name)},</p>
-<p>A teacher just submitted a RISE video for evaluation. The details are below:</p>`;
+<p>A teacher just submitted a RISE video for evaluation. The details are below:</p>`);
 
   const cc = CAMPUS_CC[user.campus];
   const ccHtml = cc
@@ -78,7 +79,7 @@ export function reviewerEmail(p) {
     })
     .join('');
 
-  const html = `${intro}
+  const html = `${reNote}${intro}
 <p>
 <strong>Teacher Name:</strong> ${esc(user.name)}<br>
 <strong>Teacher Email:</strong> ${esc(user.email)}<br>

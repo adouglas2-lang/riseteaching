@@ -362,7 +362,7 @@ async function adminOverview(env) {
     r[x.review_status] = (r[x.review_status] || 0) + 1; r.total++;
   }
   const modNames = MODULES.map((m) => ({ n: m.n, title: m.title }));
-  return json({ users: users.results.length, submissions: subs.results, teachers, reviewers: Object.values(reviewers), modules: modNames });
+  return json({ users: users.results.length, submissions: subs.results, teachers, reviewers: Object.values(reviewers), modules: modNames, activeReviewers: REVIEWERS.filter((r) => r.active).map((r) => r.name) });
 }
 
 async function adminSubmission(env, id) {
@@ -385,6 +385,34 @@ async function adminSetStatus(env, id, body) {
   const r = await env.DB.prepare('UPDATE submissions SET review_status = ?, reviewed_at = ? WHERE id = ?')
     .bind(st, st === 'pending' ? null : Date.now(), id).run();
   return r.meta && r.meta.changes ? json({ ok: true }) : err('Not found', 404);
+}
+
+async function adminReassign(env, id, body) {
+  const active = REVIEWERS.filter((r) => r.active);
+  const to = active.find((r) => r.name === String(body.reviewer || ''));
+  if (!to) return err('Choose one of the active reviewers.');
+  const s = await env.DB.prepare(
+    `SELECT s.*, u.name uname, u.email uemail, u.campus, u.standard FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`
+  ).bind(id).first();
+  if (!s) return err('Not found', 404);
+  if (s.reviewer_email.toLowerCase() === to.email.toLowerCase()) return err(`Already assigned to ${to.name}.`);
+  const mod = MODULES.find((m) => m.n === s.module);
+  let lessons = [];
+  try { lessons = JSON.parse(s.snapshot_json); } catch { /* ignore */ }
+  const prev = await env.DB.prepare('SELECT created_at FROM submissions WHERE user_id = ? AND module = ? AND id < ? ORDER BY id DESC LIMIT 1').bind(s.user_id, s.module, id).first();
+  const base = (env.SITE_URL || 'https://riseteaching.org').replace(/\/$/, '');
+  const mail = reviewerEmail({
+    reviewer: to, user: { name: s.uname, email: s.uemail, campus: s.campus, standard: s.standard }, mod,
+    video: s.video_link, wentWell: s.went_well, wouldChange: s.would_change, feedbackReq: s.feedback_req,
+    isRe: !!s.is_resubmission, prevAt: prev ? prev.created_at : null, lessons,
+    siteUrl: env.SITE_URL || 'riseteaching.org', reviewUrl: s.review_token ? `${base}/api/review/${s.review_token}` : '',
+    reassigned: s.reviewer_name,
+  });
+  await env.DB.prepare(
+    `UPDATE submissions SET reviewer_name = ?, reviewer_email = ?, email_subject = ?, email_html = ?, email_sent = 0, email_attempts = 0, sent_at = NULL, review_status = 'pending', reviewed_at = NULL WHERE id = ?`
+  ).bind(to.name, to.email, mail.subject, mail.html, id).run();
+  const sent = await deliverSubmission(env, id);
+  return json({ ok: true, reviewer: to.name, emailSent: sent });
 }
 
 async function adminCsv(env) {
@@ -440,6 +468,7 @@ async function handle(req, env) {
   if (path.startsWith('/api/admin/')) {
     if (!ADMIN_EMAILS.includes(user.email)) return err('Forbidden', 403);
     if (path === '/api/admin/overview' && method === 'GET') return adminOverview(env);
+    if ((m = path.match(/^\/api\/admin\/reassign\/(\d+)$/)) && method === 'POST') return adminReassign(env, parseInt(m[1], 10), body);
     if (path === '/api/admin/export.csv' && method === 'GET') return adminCsv(env);
     if ((m = path.match(/^\/api\/admin\/submission\/(\d+)$/)) && method === 'GET') return adminSubmission(env, parseInt(m[1], 10));
     if ((m = path.match(/^\/api\/admin\/status\/(\d+)$/)) && method === 'POST') return adminSetStatus(env, parseInt(m[1], 10), body);
