@@ -153,3 +153,18 @@ th{background:#f3eee3}
 .qpreview{padding:10px 0;color:var(--muted)}
 .qpreview>div{margin:.35em 0}
 .qpreview .num{color:var(--teal);font-weight:600;margin-right:4px}
+
+.pill.bad{background:#fde8e4;color:#9b2c1d}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.tab{font:inherit;padding:6px 14px;border:1px solid var(--line);background:#fff;border-radius:99px;cursor:pointer}
+.tab.on{background:var(--teal);border-color:var(--teal);color:#fff}
+.tabs .csv{margin-left:auto;font-size:.9rem}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 12px}
+.filters select,.filters input,td select{font:inherit;font-size:.9rem;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:#fff}
+td select{margin-top:4px}
+.cell{display:inline-block;min-width:54px;text-align:center;padding:2px 8px;border-radius:6px;font-size:.82rem;font-weight:600;text-decoration:none}
+.cell.none{color:#aaa}.cell.prog{background:#eef1f3;color:#456}
+.cell.pending{background:var(--amber-l);color:#8a5200}.cell.passed{background:var(--green-l);color:var(--green)}.cell.revise{background:#fde8e4;color:#9b2c1d}
+.adq{margin:0 0 14px}.adq-q{font-weight:600}
+.adq-a{margin-top:4px;padding:8px 10px;background:#f6f4ee;border-radius:6px}
+.adq-a.pasted{border-left:3px solid #e08a00}

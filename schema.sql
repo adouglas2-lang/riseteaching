@@ -74,8 +74,12 @@ CREATE TABLE IF NOT EXISTS submissions (
   email_sent      INTEGER NOT NULL DEFAULT 0,
   email_attempts  INTEGER NOT NULL DEFAULT 0,
   created_at      INTEGER NOT NULL,
-  sent_at         INTEGER
+  sent_at         INTEGER,
+  review_status   TEXT NOT NULL DEFAULT 'pending',   -- pending | passed | revise
+  reviewed_at     INTEGER,
+  review_token    TEXT                              -- secret in the reviewer's one-click links
 );
+CREATE INDEX IF NOT EXISTS idx_sub_token ON submissions(review_token);
 CREATE INDEX IF NOT EXISTS idx_sub_user ON submissions(user_id, module);
 
 CREATE TABLE IF NOT EXISTS meta (          -- reviewer rotation counter

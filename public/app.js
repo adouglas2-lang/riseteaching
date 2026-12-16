@@ -94,6 +94,7 @@ async function route() {
   if (r === '/signin') return viewSignin();
   if (r === '/me') return viewMe();
   if (r === '/admin') return viewAdmin();
+  if ((m = r.match(/^\/admin\/s\/(\d+)$/))) return viewAdminSub(+m[1]);
   if ((m = r.match(/^\/m\/(\d)$/))) return viewModule(+m[1]);
   if ((m = r.match(/^\/l\/(\d\.\d)$/))) return viewLesson(m[1]);
   if ((m = r.match(/^\/c\/(\d)$/))) return viewCapstone(+m[1]);
@@ -393,18 +394,91 @@ function viewMe() {
 }
 
 // ---------- admin ----------
+const ST = { pending: 'Pending', passed: 'Passed', revise: 'Needs revision' };
+const stPill = (st) => `<span class="pill ${st === 'passed' ? 'ok' : st === 'revise' ? 'bad' : 'warn'}">${esc(ST[st] || st)}</span>`;
+const fmtD = (ms) => ms ? new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+const fmtDay = (ms) => ms ? new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+const AD = { tab: 'subs', data: null, f: { reviewer: '', module: '', status: '', q: '' } };
+
 async function viewAdmin() {
   if (!S.user || !S.user.admin) { setMain('<h1>Not available</h1>'); return; }
-  setMain('<h1>Submissions</h1><p class="loading">Loading…</p>', 'Admin');
+  setMain('<h1>Admin</h1><p class="loading">Loading…</p>', 'Admin');
+  try { AD.data = await api('/admin/overview'); } catch (ex) { setMain(`<h1>Admin</h1><p class="err">${esc(ex.message)}</p>`); return; }
+  drawAdmin();
+}
+function drawAdmin() {
+  const d = AD.data, f = AD.f;
+  const tab = (id, label) => `<button class="tab${AD.tab === id ? ' on' : ''}" data-tab="${id}">${label}</button>`;
+  const pend = d.submissions.filter((x) => x.review_status === 'pending').length;
+  let h = `<h1>Admin</h1><p>${d.users} teachers signed up · ${d.submissions.length} submissions · ${pend} awaiting review</p>
+<div class="tabs">${tab('subs', 'Submissions')}${tab('teachers', 'Teacher progress')}${tab('reviewers', 'Reviewers')}<a class="csv" href="/api/admin/export.csv">Download CSV</a></div>`;
+  if (AD.tab === 'subs') h += adminSubs(d, f);
+  else if (AD.tab === 'teachers') h += adminTeachers(d);
+  else h += adminReviewers(d);
+  setMain(h, 'Admin');
+  document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { AD.tab = b.dataset.tab; drawAdmin(); });
+  document.querySelectorAll('[data-f]').forEach((el) => el.onchange = el.oninput = () => { f[el.dataset.f] = el.value; const pos = el.selectionStart; drawAdmin(); const n = document.querySelector(`[data-f="${el.dataset.f}"]`); if (n && el.tagName === 'INPUT') { n.focus(); try { n.setSelectionRange(pos, pos); } catch { /* ignore */ } } });
+  document.querySelectorAll('[data-resend]').forEach((b) => b.onclick = async () => { b.textContent = '…'; try { const r = await api('/admin/resend/' + b.dataset.resend, { method: 'POST', body: {} }); b.textContent = r.ok ? 'sent' : 'failed'; } catch { b.textContent = 'failed'; } });
+  document.querySelectorAll('[data-quick]').forEach((el) => el.onchange = async () => {
+    const [id] = el.dataset.quick.split(':');
+    try { await api('/admin/status/' + id, { method: 'POST', body: { status: el.value } }); const x = AD.data.submissions.find((y) => String(y.id) === id); if (x) x.review_status = el.value; drawAdmin(); } catch (ex) { alert(ex.message); }
+  });
+}
+function adminSubs(d, f) {
+  const names = [...new Set(d.submissions.map((x) => x.reviewer_name))].sort();
+  const q = f.q.trim().toLowerCase();
+  const rows = d.submissions.filter((x) => (!f.reviewer || x.reviewer_name === f.reviewer) && (!f.module || String(x.module) === f.module) && (!f.status || x.review_status === f.status) && (!q || (x.name + ' ' + x.email).toLowerCase().includes(q)));
+  const sel = (key, label, opts) => `<select data-f="${key}" aria-label="${label}"><option value="">${label}</option>${opts.map(([v, t]) => `<option value="${esc(v)}"${f[key] === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  let h = `<div class="filters">${sel('reviewer', 'All reviewers', names.map((n) => [n, n]))}${sel('module', 'All modules', d.modules.map((m) => [m.n, 'Module ' + m.n]))}${sel('status', 'All statuses', Object.entries(ST))}<input data-f="q" type="search" placeholder="Search teacher" value="${esc(f.q)}"></div>`;
+  if (!rows.length) return h + '<p>No submissions match.</p>';
+  h += '<div style="overflow:auto"><table><thead><tr><th>#</th><th>Teacher</th><th>Campus</th><th>Module</th><th>Reviewer</th><th>Submitted</th><th>Status</th><th>Pasted</th><th>Email</th></tr></thead><tbody>';
+  for (const x of rows) {
+    h += `<tr><td><a href="#/admin/s/${x.id}">${x.id}</a></td><td><a href="#/admin/s/${x.id}">${esc(x.name)}</a><br><span class="small">${esc(x.email)}</span></td><td>${esc(x.campus)}</td><td>${x.module}${x.is_resubmission ? ' (re)' : ''}</td><td>${esc(x.reviewer_name)}</td><td>${fmtD(x.created_at)}</td>
+<td>${stPill(x.review_status)}<br><select data-quick="${x.id}:s" aria-label="Change status">${Object.entries(ST).map(([v, t]) => `<option value="${v}"${x.review_status === v ? ' selected' : ''}>${t}</option>`).join('')}</select>${x.reviewed_at ? `<br><span class="small">${fmtDay(x.reviewed_at)}</span>` : ''}</td>
+<td>${x.paste_count || ''}</td><td>${x.email_sent ? '<span class="pill ok">sent</span>' : `<span class="pill warn">not sent (${x.email_attempts})</span> <button class="link-btn" data-resend="${x.id}">resend</button>`}</td></tr>`;
+  }
+  return h + '</tbody></table></div>';
+}
+function adminTeachers(d) {
+  const cell = (m) => {
+    if (m.sub) return `<a href="#/admin/s/${m.sub.id}" class="cell ${m.sub.status}">${m.sub.status === 'passed' ? 'Passed' : m.sub.status === 'revise' ? 'Revise' : 'In review'}</a>`;
+    if (m.done === 0) return '<span class="cell none">–</span>';
+    return `<span class="cell prog">${m.done}/${m.total}</span>`;
+  };
+  let h = `<p class="small">Each box shows lessons marked complete (done/total). Once a teacher submits, it shows the review status. Click it to open the submission.</p><div style="overflow:auto"><table><thead><tr><th>Teacher</th><th>Campus</th>${d.modules.map((m) => `<th title="${esc(m.title)}">M${m.n}</th>`).join('')}<th>Last active</th></tr></thead><tbody>`;
+  for (const t of d.teachers) {
+    h += `<tr><td>${esc(t.name)}<br><span class="small">${esc(t.email)} · std ${t.standard}</span></td><td>${esc(t.campus)}</td>${t.modules.map((m) => `<td>${cell(m)}</td>`).join('')}<td>${t.last ? fmtDay(t.last) : '<span class="small">never</span>'}</td></tr>`;
+  }
+  return h + '</tbody></table></div>';
+}
+function adminReviewers(d) {
+  const rs = d.reviewers;
+  if (!rs.length) return '<p>No submissions yet, so no reviewer has been assigned.</p>';
+  return `<table><thead><tr><th>Reviewer</th><th>Pending</th><th>Passed</th><th>Needs revision</th><th>Total</th></tr></thead><tbody>${rs.sort((a, b) => b.pending - a.pending).map((r) => `<tr><td>${esc(r.name)}</td><td>${r.pending}</td><td>${r.passed}</td><td>${r.revise}</td><td>${r.total}</td></tr>`).join('')}</tbody></table>`;
+}
+async function viewAdminSub(id) {
+  if (!S.user || !S.user.admin) { setMain('<h1>Not available</h1>'); return; }
+  setMain('<p class="loading">Loading…</p>', 'Submission');
   try {
-    const d = await api('/admin/overview');
-    let h = `<h1>Submissions</h1><p>${d.users} teachers have signed up. ${d.submissions.length} submissions.</p><div style="overflow:auto"><table><thead><tr><th>#</th><th>Teacher</th><th>Campus</th><th>Module</th><th>Reviewer</th><th>Date</th><th>Pasted</th><th>Email</th></tr></thead><tbody>`;
-    for (const s of d.submissions) {
-      h += `<tr><td>${s.id}</td><td>${esc(s.name)}<br><span class="small">${esc(s.email)}</span></td><td>${esc(s.campus)}</td><td>${s.module}${s.is_resubmission ? ' (re)' : ''}</td><td>${esc(s.reviewer_name)}</td><td>${new Date(s.created_at).toLocaleString('en-US')}</td><td>${s.paste_count}</td><td>${s.email_sent ? '<span class="pill ok">sent</span>' : `<span class="pill warn">not sent (${s.email_attempts})</span> <button class="link-btn" data-resend="${s.id}">resend</button>`}</td></tr>`;
+    const d = await api('/admin/submission/' + id);
+    const s = d.submission;
+    let h = `<p><a href="#/admin">← All submissions</a></p><h1>${esc(s.name)}: Module ${s.module}${s.is_resubmission ? ' (resubmission)' : ''}</h1>
+<p>${esc(s.email)} · ${esc(s.campus)} · highest standard ${s.standard}<br>Submitted ${fmtD(s.created_at)} · Reviewer: <strong>${esc(s.reviewer_name)}</strong> (${esc(s.reviewer_email)})<br>Status: ${stPill(s.review_status)}${s.reviewed_at ? ' on ' + fmtD(s.reviewed_at) : ''}
+ <select id="stSel" aria-label="Change status">${Object.entries(ST).map(([v, t]) => `<option value="${v}"${s.review_status === v ? ' selected' : ''}>${t}</option>`).join('')}</select></p>
+<p><strong>Video:</strong> <a href="${esc(s.video_link)}" target="_blank" rel="noopener">${esc(s.video_link)}</a></p>
+<h3>About the lesson</h3><p><strong>What went well:</strong><br>${esc(s.went_well).replace(/\n/g, '<br>')}</p><p><strong>What they would change:</strong><br>${esc(s.would_change).replace(/\n/g, '<br>')}</p><p><strong>Feedback requested:</strong><br>${esc(s.feedback_req).replace(/\n/g, '<br>')}</p>`;
+    if (d.history.length > 1) h += `<p class="small"><strong>All submissions for this module:</strong> ${d.history.map((x) => `<a href="#/admin/s/${x.id}">#${x.id} (${fmtDay(x.created_at)}, ${esc(ST[x.review_status])})</a>`).join(' · ')}</p>`;
+    h += `<h2>Reflection answers${s.paste_count ? ` <span class="pill warn">${s.paste_count} with pasted text</span>` : ''}</h2>`;
+    if (!d.lessons.length) h += '<p>This module has no reflection questions.</p>';
+    for (const l of d.lessons) {
+      h += `<h3>${esc(l.id)} ${esc(l.title)}</h3>`;
+      l.items.forEach((it, i) => {
+        h += `<div class="adq"><div class="adq-q">${i + 1}. ${esc(it.q)}</div><div class="adq-a${it.pastes ? ' pasted' : ''}">${esc(it.a).replace(/\n/g, '<br>')}</div>${it.pastes ? `<div class="small">⚠ Pasted ${it.pastes}×, about ${it.pasteChars} characters${it.pasteSample ? '. Began: “' + esc(it.pasteSample) + '”' : ''}</div>` : ''}</div>`;
+      });
     }
-    setMain(h + '</tbody></table></div>', 'Admin');
-    document.querySelectorAll('[data-resend]').forEach((b) => b.onclick = async () => { b.textContent = '…'; try { const r = await api('/admin/resend/' + b.dataset.resend, { method: 'POST', body: {} }); b.textContent = r.ok ? 'sent' : 'failed'; } catch { b.textContent = 'failed'; } });
-  } catch (ex) { setMain(`<h1>Submissions</h1><p class="err">${esc(ex.message)}</p>`); }
+    setMain(h, 'Submission ' + id);
+    $('#stSel').onchange = async (e) => { try { await api('/admin/status/' + id, { method: 'POST', body: { status: e.target.value } }); viewAdminSub(id); } catch (ex) { alert(ex.message); } };
+  } catch (ex) { setMain(`<p><a href="#/admin">← Back</a></p><p class="err">${esc(ex.message)}</p>`); }
 }
 
 function hookEmbeds() { /* embeds are plain iframes written at build time */ }

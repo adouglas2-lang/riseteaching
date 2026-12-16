@@ -2,6 +2,12 @@ name = "riseteaching"
 main = "src/worker.js"
 compatibility_date = "2025-03-01"
 
+# Custom domains (riseteaching.org is registered in this Cloudflare account).
+routes = [
+  { pattern = "riseteaching.org", custom_domain = true },
+  { pattern = "www.riseteaching.org", custom_domain = true }
+]
+
 # Static site files (public/) are served directly; only /api/* runs the Worker.
 [assets]
 directory = "./public"
@@ -16,12 +22,6 @@ database_id = "e21e9182-c2f9-45e5-bd24-84db75aea1f2"
 # Retries any reviewer email that failed to send (every 15 minutes).
 [triggers]
 crons = ["*/15 * * * *"]
-
-# Uncomment AFTER you have bought riseteaching.org on Cloudflare, then run `npx wrangler deploy` again:
-routes = [
-  { pattern = "riseteaching.org", custom_domain = true },
-  { pattern = "www.riseteaching.org", custom_domain = true }
-]
 
 [vars]
 SITE_URL = "https://riseteaching.org"

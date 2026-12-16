@@ -1,3 +1,4 @@
+import { execSync } from 'child_process';
 import fs from 'fs';
 const B = process.env.BASE || 'http://localhost:8787';
 const Q = JSON.parse(fs.readFileSync('content/questions.json', 'utf8'));
@@ -60,6 +61,32 @@ r = await t3.call('POST', '/api/submit', { ...sub, module: 7 }); ok(r.s === 200,
 r = await t3.call('GET', '/api/admin/overview'); ok(r.s === 403, 'non-admin cannot see admin');
 r = await t3.call('PUT', '/api/answers/9.9-1', { text: 'x' }); ok(r.s === 404, 'unknown question rejected');
 r = await t3.call('PUT', '/api/progress/4.1', { done: true }); ok(r.s === 200, 'progress saved');
+// ---- admin dashboard + review links ----
+
+const ad = await signup('adouglas2@gmail.com', 'Alex Douglas', 'Other', 3).catch(() => null);
+let adm = ad;
+if (!adm) { adm = new Client(); }
+r = await adm.call('GET', '/api/admin/overview'); ok(r.s === 200 && Array.isArray(r.d.teachers) && Array.isArray(r.d.reviewers), 'admin overview has teachers and reviewers');
+const ov = r.d;
+const row1 = ov.submissions.find((x) => x.id === id1);
+ok(row1 && row1.review_status === 'pending' && row1.reviewer_name === first, 'new submission starts as pending with its reviewer');
+const tp = ov.teachers.find((t) => t.email.startsWith('t1-'));
+ok(tp && tp.modules.length === 7 && tp.modules[0].sub && tp.modules[0].sub.status === 'pending' && tp.answers > 0, 'teacher progress grid shows module 1 submitted');
+r = await adm.call('GET', '/api/admin/submission/' + id1); ok(r.s === 200 && r.d.lessons.length > 0 && r.d.lessons[0].items[0].a && r.d.submission.name === 'Priya Teacher', 'admin can read a submission with its answers');
+ok(r.d.lessons.some((l) => l.items.some((i) => i.pastes > 0)), 'detail view keeps the paste flag');
+r = await adm.call('POST', '/api/admin/status/' + id1, { status: 'bogus' }); ok(r.s === 400, 'bad status rejected');
+r = await adm.call('POST', '/api/admin/status/' + id1, { status: 'revise' }); ok(r.s === 200, 'admin can set status');
+let csv = await fetch(B + '/api/admin/export.csv', { headers: { cookie: adm.cookie } }); ok(csv.status === 200 && (await csv.text()).includes('Priya Teacher'), 'CSV export works');
+csv = await fetch(B + '/api/admin/export.csv', { headers: { cookie: t1.cookie } }); ok(csv.status === 403 || csv.status === 401, 'CSV is admin only');
+const tok = JSON.parse(execSync(`npx wrangler d1 execute riseteaching --local --json --command "SELECT review_token t FROM submissions WHERE id=${id1}"`, { encoding: 'utf8' }))[0].results[0].t;
+ok(/^[a-f0-9]{32}$/.test(tok), 'submission has a review token');
+let pg = await fetch(B + '/api/review/' + tok + '?s=passed'); let html = await pg.text();
+ok(pg.status === 200 && html.includes('Passed') && html.includes('Needs revision'), 'reviewer page loads without sign-in');
+r = await adm.call('GET', '/api/admin/overview'); ok(r.d.submissions.find((x) => x.id === id1).review_status === 'revise', 'opening the link does not change status (GET is safe)');
+pg = await fetch(B + '/api/review/' + tok + '?s=passed', { method: 'POST' }); html = await pg.text(); ok(pg.status === 200 && html.includes('Saved'), 'reviewer POST records status');
+r = await adm.call('GET', '/api/admin/overview'); const done = r.d.submissions.find((x) => x.id === id1); ok(done.review_status === 'passed' && done.reviewed_at, 'status is passed with a date');
+pg = await fetch(B + '/api/review/' + 'a'.repeat(32)); ok(pg.status === 404, 'unknown review link is 404');
+pg = await fetch(B + '/api/review/' + tok + '?s=hax', { method: 'POST' }); ok(pg.status === 400, 'unknown status via link rejected');
 r = await t3.call('POST', '/api/auth/logout', {}); r = await t3.call('GET', '/api/state'); ok(r.d.user === null, 'logout ends session');
 console.log(`\n${pass} passed, ${fail} failed`); console.log('first-submission id', id1);
 process.exit(fail ? 1 : 0);

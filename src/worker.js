@@ -258,15 +258,17 @@ async function submit(env, user, body) {
   const pasteCount = lessons.reduce((n, l) => n + l.items.filter((i) => i.pastes > 0).length, 0);
 
   const { reviewer, isRe, prevAt } = await pickReviewer(env, user.id, moduleN);
+  const token = randHex(16);
+  const base = (env.SITE_URL || 'https://riseteaching.org').replace(/\/$/, '');
   const mail = reviewerEmail({
     reviewer, user, mod: req.mod, video, wentWell, wouldChange, feedbackReq, isRe, prevAt, lessons,
-    siteUrl: env.SITE_URL || 'riseteaching.org',
+    siteUrl: env.SITE_URL || 'riseteaching.org', reviewUrl: `${base}/api/review/${token}`,
   });
   const now = Date.now();
   const ins = await env.DB.prepare(
-    `INSERT INTO submissions (user_id, module, video_link, went_well, would_change, feedback_req, is_resubmission, reviewer_name, reviewer_email, paste_count, snapshot_json, email_subject, email_html, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
-  ).bind(user.id, moduleN, video, wentWell, wouldChange, feedbackReq, isRe ? 1 : 0, reviewer.name, reviewer.email, pasteCount, JSON.stringify(lessons), mail.subject, mail.html, now).first();
+    `INSERT INTO submissions (user_id, module, video_link, went_well, would_change, feedback_req, is_resubmission, reviewer_name, reviewer_email, paste_count, snapshot_json, email_subject, email_html, created_at, review_token)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
+  ).bind(user.id, moduleN, video, wentWell, wouldChange, feedbackReq, isRe ? 1 : 0, reviewer.name, reviewer.email, pasteCount, JSON.stringify(lessons), mail.subject, mail.html, now, token).first();
 
   const sent = await deliverSubmission(env, ins.id);
   return json({ ok: true, id: ins.id, reviewer: reviewer.name, resubmission: isRe, emailSent: sent, pasteCount });
@@ -292,14 +294,112 @@ async function retryUnsent(env) {
   for (const r of rows.results) await deliverSubmission(env, r.id);
 }
 
+// ---------- review links (reviewers, no sign-in) ----------
+const STATUSES = { pending: 'Pending', passed: 'Passed', revise: 'Needs revision' };
+const htmlEsc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const page = (body, status = 200) => new Response(
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>RISE review</title><style>body{font-family:Georgia,serif;max-width:520px;margin:48px auto;padding:0 18px;color:#222;line-height:1.5}button{font:inherit;padding:9px 16px;border:0;border-radius:6px;color:#fff;cursor:pointer;margin:6px 8px 0 0}.p{background:#2f7d46}.r{background:#b46a00}.u{background:#777}.box{background:#f6f3ea;padding:12px 16px;border-radius:8px}</style></head><body>${body}</body></html>`,
+  { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } }
+);
+
+async function reviewLink(env, token, method, url) {
+  if (!/^[a-f0-9]{32}$/.test(token)) return page('<h1>Link not found</h1>', 404);
+  const s = await env.DB.prepare(
+    'SELECT s.id, s.module, s.review_status, s.reviewer_name, u.name FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.review_token = ?'
+  ).bind(token).first();
+  if (!s) return page('<h1>Link not found</h1><p>This review link is not valid.</p>', 404);
+  let note = '';
+  if (method === 'POST') {
+    const want = url.searchParams.get('s');
+    if (!STATUSES[want]) return page('<h1>Unknown choice</h1>', 400);
+    await env.DB.prepare('UPDATE submissions SET review_status = ?, reviewed_at = ? WHERE id = ?')
+      .bind(want, want === 'pending' ? null : Date.now(), s.id).run();
+    s.review_status = want;
+    note = `<p class="box"><strong>Saved.</strong> Marked as <strong>${htmlEsc(STATUSES[want])}</strong>. You can close this page.</p>`;
+  }
+  const pre = url.searchParams.get('s');
+  const form = (st, cls, label) =>
+    `<form method="post" action="/api/review/${token}?s=${st}" style="display:inline"><button class="${cls}">${label}</button></form>`;
+  return page(`<h1>RISE review tracker</h1>
+<p>${htmlEsc(s.name)}, Module ${s.module}. Assigned to ${htmlEsc(s.reviewer_name)}.<br>Current status: <strong>${htmlEsc(STATUSES[s.review_status] || s.review_status)}</strong></p>
+${note}
+${!note && STATUSES[pre] && pre !== s.review_status ? `<p>Mark this submission as <strong>${htmlEsc(STATUSES[pre])}</strong>?</p>` : ''}
+<div>${form('passed', 'p', 'Passed')}${form('revise', 'r', 'Needs revision')}${form('pending', 'u', 'Back to pending')}</div>
+<p style="font-size:.85rem;color:#666">This only updates the RISE site's tracker. It does not email the teacher.</p>`);
+}
+
 // ---------- admin ----------
 async function adminOverview(env) {
+  const [subs, users, prog, ansAgg] = await Promise.all([
+    env.DB.prepare(
+      `SELECT s.id, s.user_id, s.module, s.reviewer_name, s.is_resubmission, s.paste_count, s.email_sent, s.email_attempts, s.created_at, s.review_status, s.reviewed_at, u.name, u.email, u.campus
+       FROM submissions s JOIN users u ON u.id = s.user_id ORDER BY s.id DESC LIMIT 1000`
+    ).all(),
+    env.DB.prepare('SELECT id, name, email, campus, standard, created_at FROM users ORDER BY name COLLATE NOCASE').all(),
+    env.DB.prepare('SELECT user_id, lesson_id, done_at FROM progress').all(),
+    env.DB.prepare('SELECT user_id, COUNT(*) n, MAX(updated_at) last FROM answers WHERE length(trim(text)) > 0 GROUP BY user_id').all(),
+  ]);
+  const doneBy = {}, lastBy = {}, ansBy = {};
+  for (const r of prog.results) { (doneBy[r.user_id] ||= new Set()).add(r.lesson_id); lastBy[r.user_id] = Math.max(lastBy[r.user_id] || 0, r.done_at); }
+  for (const r of ansAgg.results) { ansBy[r.user_id] = r.n; lastBy[r.user_id] = Math.max(lastBy[r.user_id] || 0, r.last || 0); }
+  const latest = {}; // user -> module -> newest submission
+  for (const x of subs.results) { const u = (latest[x.user_id] ||= {}); if (!u[x.module]) u[x.module] = x; }
+
+  const teachers = users.results.map((u) => {
+    const done = doneBy[u.id] || new Set();
+    const modules = MODULES.map((m) => {
+      const ls = m.lessons.filter((l) => !(l.req && u.standard < l.req));
+      const d = ls.filter((l) => done.has(l.id)).length;
+      const sub = (latest[u.id] || {})[m.n];
+      return { n: m.n, done: d, total: ls.length, sub: sub ? { id: sub.id, status: sub.review_status } : null };
+    });
+    return { id: u.id, name: u.name, email: u.email, campus: u.campus, standard: u.standard, joined: u.created_at, last: lastBy[u.id] || null, answers: ansBy[u.id] || 0, modules };
+  });
+
+  const reviewers = {};
+  for (const x of subs.results) {
+    const r = (reviewers[x.reviewer_name] ||= { name: x.reviewer_name, pending: 0, passed: 0, revise: 0, total: 0 });
+    r[x.review_status] = (r[x.review_status] || 0) + 1; r.total++;
+  }
+  const modNames = MODULES.map((m) => ({ n: m.n, title: m.title }));
+  return json({ users: users.results.length, submissions: subs.results, teachers, reviewers: Object.values(reviewers), modules: modNames });
+}
+
+async function adminSubmission(env, id) {
+  const s = await env.DB.prepare(
+    `SELECT s.id, s.module, s.video_link, s.went_well, s.would_change, s.feedback_req, s.is_resubmission, s.reviewer_name, s.reviewer_email, s.paste_count, s.snapshot_json, s.email_sent, s.created_at, s.review_status, s.reviewed_at,
+            u.id uid, u.name, u.email, u.campus, u.standard
+     FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`
+  ).bind(id).first();
+  if (!s) return err('Not found', 404);
+  const { snapshot_json, ...rest } = s;
+  let lessons = [];
+  try { lessons = JSON.parse(snapshot_json); } catch { /* ignore */ }
+  const history = await env.DB.prepare('SELECT id, created_at, review_status, reviewer_name FROM submissions WHERE user_id = ? AND module = ? ORDER BY id').bind(s.uid, s.module).all();
+  return json({ submission: rest, lessons, history: history.results });
+}
+
+async function adminSetStatus(env, id, body) {
+  const st = String(body.status || '');
+  if (!STATUSES[st]) return err('Unknown status.');
+  const r = await env.DB.prepare('UPDATE submissions SET review_status = ?, reviewed_at = ? WHERE id = ?')
+    .bind(st, st === 'pending' ? null : Date.now(), id).run();
+  return r.meta && r.meta.changes ? json({ ok: true }) : err('Not found', 404);
+}
+
+async function adminCsv(env) {
   const rows = await env.DB.prepare(
-    `SELECT s.id, s.module, s.reviewer_name, s.is_resubmission, s.paste_count, s.email_sent, s.email_attempts, s.created_at, s.video_link, u.name, u.email, u.campus
-     FROM submissions s JOIN users u ON u.id = s.user_id ORDER BY s.id DESC LIMIT 500`
+    `SELECT s.id, u.name, u.email, u.campus, s.module, s.is_resubmission, s.reviewer_name, s.created_at, s.review_status, s.reviewed_at, s.paste_count, s.video_link
+     FROM submissions s JOIN users u ON u.id = s.user_id ORDER BY s.id`
   ).all();
-  const users = await env.DB.prepare('SELECT COUNT(*) n FROM users').first();
-  return json({ users: users.n, submissions: rows.results });
+  const q = (v) => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+  const iso = (ms) => (ms ? new Date(ms).toISOString() : '');
+  const head = ['Submission', 'Teacher', 'Email', 'Campus', 'Module', 'Resubmission', 'Reviewer', 'Submitted', 'Status', 'Reviewed', 'Pasted answers', 'Video'];
+  const lines = [head.map(q).join(',')];
+  for (const r of rows.results) {
+    lines.push([r.id, r.name, r.email, r.campus, r.module, r.is_resubmission ? 'yes' : 'no', r.reviewer_name, iso(r.created_at), STATUSES[r.review_status] || r.review_status, iso(r.reviewed_at), r.paste_count, r.video_link].map(q).join(','));
+  }
+  return new Response(lines.join('\r\n'), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="rise-submissions.csv"', 'cache-control': 'no-store' } });
 }
 
 // ---------- router ----------
@@ -317,6 +417,8 @@ async function handle(req, env) {
     try { body = await req.json(); } catch { body = {}; }
   }
 
+  let rv;
+  if ((rv = path.match(/^\/api\/review\/([a-f0-9]+)$/)) && (method === 'GET' || method === 'POST')) return reviewLink(env, rv[1], method, url);
   if (path === '/api/auth/start' && method === 'POST') return authStart(env, body);
   if (path === '/api/auth/code' && method === 'POST') return authCode(req, env, body);
   if (path === '/api/auth/verify' && method === 'POST') return authVerify(req, env, body);
@@ -338,6 +440,9 @@ async function handle(req, env) {
   if (path.startsWith('/api/admin/')) {
     if (!ADMIN_EMAILS.includes(user.email)) return err('Forbidden', 403);
     if (path === '/api/admin/overview' && method === 'GET') return adminOverview(env);
+    if (path === '/api/admin/export.csv' && method === 'GET') return adminCsv(env);
+    if ((m = path.match(/^\/api\/admin\/submission\/(\d+)$/)) && method === 'GET') return adminSubmission(env, parseInt(m[1], 10));
+    if ((m = path.match(/^\/api\/admin\/status\/(\d+)$/)) && method === 'POST') return adminSetStatus(env, parseInt(m[1], 10), body);
     if ((m = path.match(/^\/api\/admin\/resend\/(\d+)$/)) && method === 'POST') {
       const ok = await deliverSubmission(env, parseInt(m[1], 10));
       return json({ ok });

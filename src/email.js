@@ -42,7 +42,7 @@ const fmtDate = (ms) =>
 
 // Builds the email a reviewer receives when a teacher submits a module.
 export function reviewerEmail(p) {
-  const { reviewer, user, mod, video, wentWell, wouldChange, feedbackReq, isRe, prevAt, lessons, siteUrl } = p;
+  const { reviewer, user, mod, video, wentWell, wouldChange, feedbackReq, isRe, prevAt, lessons, siteUrl, reviewUrl } = p;
   const subject = isRe ? `Video Resubmission from ${user.name}` : `New RISE Video Submitted by ${user.name}`;
 
   const pasteTotal = lessons.reduce((n, l) => n + l.items.filter((i) => i.pastes > 0).length, 0);
@@ -97,6 +97,7 @@ ${ccHtml}
 <p><strong>If the teacher passes,</strong> please include the following at the end of your email:<br>
 "Now that you have met the requirements for the Capstone Demonstration and the Reflection Questions, please schedule a meeting with your principal. At this meeting you will go over your principal's observation of your class, the notes you have made in your <i>Teacher Resource Book</i>, and your checklist for all the learning and practice tasks from this module. Once your principal has signed off on those, you will be ready to move on to the next module!"</p>
 <p>When you finish your evaluation, please mark it as completed here: <a href="${esc(LINKS.tracker)}">RISE Evaluation Tracker</a>. If you have any questions, you can reach out to me or check the <a href="${esc(LINKS.expectations)}">Evaluator Expectations</a> document.</p>
+${reviewUrl ? `<p style="background:#eef3f7;border-left:4px solid #2b6f8f;padding:10px 12px"><strong>When you finish, record the result here (one click, no sign-in):</strong><br><a href="${esc(reviewUrl)}?s=passed" style="display:inline-block;margin:8px 8px 0 0;padding:7px 14px;background:#2f7d46;color:#fff;border-radius:5px;text-decoration:none">Mark as Passed</a><a href="${esc(reviewUrl)}?s=revise" style="display:inline-block;margin:8px 0 0;padding:7px 14px;background:#b46a00;color:#fff;border-radius:5px;text-decoration:none">Needs revision</a><br><span style="font-size:12px;color:#555">This only updates the site's tracker. You still send your evaluation to the teacher as usual.</span></p>` : ''}
 <p>Thank you so much!<br>${esc(SENDER_SIGNATURE)}</p>
 ${qTotal === 0 ? '' : `<hr style="margin:26px 0;border:none;border-top:2px solid #ccc">
 <h2 style="margin:0 0 4px">Reflection answers: Module ${esc(mod.n)}</h2>
