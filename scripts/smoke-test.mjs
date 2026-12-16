@@ -94,6 +94,24 @@ r = await adm.call('GET', '/api/admin/overview'); const re = r.d.submissions.fin
 r = await t3.call('POST', '/api/admin/reassign/' + id1, { reviewer: first }); ok(r.s === 403, 'reassign is admin only');
 const em = JSON.parse(execSync(`npx wrangler d1 execute riseteaching --local --json --command "SELECT email_html h FROM submissions WHERE id=${id1}"`, { encoding: 'utf8' }))[0].results[0].h;
 ok(em.includes('Hi ' + other) && em.includes('reassigned to you') && em.includes('/api/review/' + tok), 'new reviewer email greets them, says reassigned, keeps review links');
+// ---- reviewer rotation management ----
+r = await adm.call('GET', '/api/admin/reviewers'); ok(r.s === 200 && r.d.reviewers.length === 6 && r.d.nextId, 'reviewer list loads with 6 reviewers');
+r = await t3.call('GET', '/api/admin/reviewers'); ok(r.s === 403, 'reviewer management is admin only');
+r = await adm.call('POST', '/api/admin/reviewers', { name: 'Test Person', email: 'bad' }); ok(r.s === 400, 'bad reviewer email rejected');
+r = await adm.call('POST', '/api/admin/reviewers', { name: 'alex', email: 'x@example.com' }); ok(r.s === 400, 'duplicate reviewer name rejected');
+r = await adm.call('POST', '/api/admin/reviewers', { name: 'Zed', email: 'zed@example.com' }); const zed = r.d.reviewers.find((x) => x.name === 'Zed'); ok(r.s === 200 && zed && zed.active && zed.position === 7, 'reviewer added at the end of the rotation');
+r = await adm.call('POST', `/api/admin/reviewers/${zed.id}/move`, { dir: 'up' }); ok(r.d.reviewers.findIndex((x) => x.name === 'Zed') === 5, 'reviewer moved up');
+r = await adm.call('POST', '/api/admin/reviewers/next', { id: zed.id }); ok(r.d.nextId === zed.id, 'Zed set as next in the rotation');
+const tz = await signup(`tz-${stamp}@example.com`, 'Zed Teacher', 'Other', 3);
+ok(await fill(tz, qids(1, 3)), 'zed teacher answers'); r = await tz.call('POST', '/api/submit', sub); ok(r.s === 200 && r.d.reviewer === 'Zed', 'next submission goes to the chosen next reviewer');
+r = await adm.call('GET', '/api/admin/reviewers'); const afterZ = r.d.reviewers.filter((x) => x.active); const zi = afterZ.findIndex((x) => x.name === 'Zed');
+ok(r.d.nextId === afterZ[(zi + 1) % afterZ.length].id, 'rotation continues with whoever follows Zed');
+r = await adm.call('POST', `/api/admin/reviewers/${zed.id}`, { active: false }); ok(r.s === 200 && !r.d.reviewers.find((x) => x.id === zed.id).active, 'Zed removed from rotation');
+r = await adm.call('POST', '/api/admin/reviewers/next', { id: zed.id }); ok(r.s === 400, 'cannot make a removed reviewer next');
+r = await tz.call('POST', '/api/submit', sub); ok(r.s === 200 && r.d.reviewer !== 'Zed', 'resubmission goes to a current reviewer when the old one was removed');
+for (const x of (await adm.call('GET', '/api/admin/reviewers')).d.reviewers.filter((y) => y.active && y.name !== 'Alex')) await adm.call('POST', `/api/admin/reviewers/${x.id}`, { active: false });
+r = await adm.call('POST', '/api/admin/reviewers/1', { active: false }); ok(r.s === 400, 'last active reviewer cannot be removed');
+for (const x of (await adm.call('GET', '/api/admin/reviewers')).d.reviewers.filter((y) => !y.active)) await adm.call('POST', `/api/admin/reviewers/${x.id}`, { active: true });
 pg = await fetch(B + '/api/review/' + 'a'.repeat(32)); ok(pg.status === 404, 'unknown review link is 404');
 pg = await fetch(B + '/api/review/' + tok + '?s=hax', { method: 'POST' }); ok(pg.status === 400, 'unknown status via link rejected');
 r = await t3.call('POST', '/api/auth/logout', {}); r = await t3.call('GET', '/api/state'); ok(r.d.user === null, 'logout ends session');

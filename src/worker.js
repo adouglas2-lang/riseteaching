@@ -1,5 +1,5 @@
 import QUESTIONS from '../content/questions.json';
-import { REVIEWERS, CAMPUSES, ADMIN_EMAILS } from './config.js';
+import { CAMPUSES, ADMIN_EMAILS } from './config.js';
 import { sendMail, loginEmail, reviewerEmail } from './email.js';
 
 const enc = new TextEncoder();
@@ -206,16 +206,31 @@ async function updateProfile(env, user, body) {
 }
 
 // ---------- submissions ----------
+const getReviewers = async (env) => (await env.DB.prepare('SELECT id, name, email, active, position FROM reviewers ORDER BY position, id').all()).results;
+// First active reviewer at or after the pointer, wrapping around.
+function activeFrom(list, ptr, skip) {
+  const idx = Math.max(list.findIndex((r) => r.id === ptr), 0);
+  for (let k = skip ? 1 : 0; k <= list.length; k++) { const r = list[(idx + k) % list.length]; if (r && r.active) return r; }
+  return null;
+}
 async function pickReviewer(env, userId, moduleN) {
-  const active = REVIEWERS.filter((r) => r.active);
-  if (!active.length) throw new Error('No active reviewers are configured.');
   const prev = await env.DB.prepare('SELECT reviewer_email, created_at FROM submissions WHERE user_id = ? AND module = ? ORDER BY id DESC LIMIT 1').bind(userId, moduleN).first();
+  const list = await getReviewers(env);
+  if (!list.some((r) => r.active)) throw new Error('No active reviewers are configured.');
   if (prev) {
-    const same = active.find((r) => r.email.toLowerCase() === prev.reviewer_email.toLowerCase());
+    const same = list.find((r) => r.active && r.email.toLowerCase() === prev.reviewer_email.toLowerCase());
     if (same) return { reviewer: same, isRe: true, prevAt: prev.created_at };
   }
-  const row = await env.DB.prepare("UPDATE meta SET value = value + 1 WHERE key = 'rotation' RETURNING value").first();
-  return { reviewer: active[(row.value - 1) % active.length], isRe: !!prev, prevAt: prev ? prev.created_at : null };
+  await env.DB.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('next_id', ?)").bind(list[0].id).run();
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const cur = await getReviewers(env);
+    const ptr = (await env.DB.prepare("SELECT value FROM meta WHERE key = 'next_id'").first()).value;
+    const chosen = activeFrom(cur, ptr, false);
+    const nxt = activeFrom(cur, chosen.id, true);
+    const won = await env.DB.prepare("UPDATE meta SET value = ? WHERE key = 'next_id' AND value = ? RETURNING value").bind(nxt.id, ptr).first();
+    if (won) return { reviewer: chosen, isRe: !!prev, prevAt: prev ? prev.created_at : null };
+  }
+  throw new Error('Could not assign a reviewer. Please try again.');
 }
 
 async function submit(env, user, body) {
@@ -362,7 +377,7 @@ async function adminOverview(env) {
     r[x.review_status] = (r[x.review_status] || 0) + 1; r.total++;
   }
   const modNames = MODULES.map((m) => ({ n: m.n, title: m.title }));
-  return json({ users: users.results.length, submissions: subs.results, teachers, reviewers: Object.values(reviewers), modules: modNames, activeReviewers: REVIEWERS.filter((r) => r.active).map((r) => r.name) });
+  return json({ users: users.results.length, submissions: subs.results, teachers, reviewers: Object.values(reviewers), modules: modNames, activeReviewers: (await getReviewers(env)).filter((r) => r.active).map((r) => r.name) });
 }
 
 async function adminSubmission(env, id) {
@@ -388,8 +403,7 @@ async function adminSetStatus(env, id, body) {
 }
 
 async function adminReassign(env, id, body) {
-  const active = REVIEWERS.filter((r) => r.active);
-  const to = active.find((r) => r.name === String(body.reviewer || ''));
+  const to = (await getReviewers(env)).find((r) => r.active && r.name === String(body.reviewer || ''));
   if (!to) return err('Choose one of the active reviewers.');
   const s = await env.DB.prepare(
     `SELECT s.*, u.name uname, u.email uemail, u.campus, u.standard FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`
@@ -413,6 +427,71 @@ async function adminReassign(env, id, body) {
   ).bind(to.name, to.email, mail.subject, mail.html, id).run();
   const sent = await deliverSubmission(env, id);
   return json({ ok: true, reviewer: to.name, emailSent: sent });
+}
+
+async function adminReviewerList(env) {
+  const [list, ptr, counts] = await Promise.all([
+    getReviewers(env),
+    env.DB.prepare("SELECT value FROM meta WHERE key = 'next_id'").first(),
+    env.DB.prepare("SELECT lower(reviewer_email) e, review_status st, COUNT(*) n FROM submissions GROUP BY 1, 2").all(),
+  ]);
+  const by = {};
+  for (const c of counts.results) { const o = (by[c.e] ||= { pending: 0, passed: 0, revise: 0, total: 0 }); o[c.st] = (o[c.st] || 0) + c.n; o.total += c.n; }
+  const next = activeFrom(list, ptr ? ptr.value : 0, false);
+  return json({
+    nextId: next ? next.id : null,
+    reviewers: list.map((r, i) => ({ id: r.id, name: r.name, email: r.email, active: !!r.active, position: i + 1, ...(by[r.email.toLowerCase()] || { pending: 0, passed: 0, revise: 0, total: 0 }) })),
+  });
+}
+async function adminReviewerAdd(env, body) {
+  const name = clean(body.name, 60); const email = normEmail(body.email);
+  if (!name) return err('Please enter a name.');
+  if (!email) return err('Please enter a valid email address.');
+  const dupe = await env.DB.prepare('SELECT id FROM reviewers WHERE name = ? COLLATE NOCASE OR lower(email) = ?').bind(name, email).first();
+  if (dupe) return err('A reviewer with that name or email already exists. If they were removed, use "Add back".');
+  const pos = (await env.DB.prepare('SELECT COALESCE(MAX(position), 0) + 1 p FROM reviewers').first()).p;
+  await env.DB.prepare('INSERT INTO reviewers (name, email, active, position) VALUES (?, ?, 1, ?)').bind(name, email, pos).run();
+  return adminReviewerList(env);
+}
+async function adminReviewerUpdate(env, id, body) {
+  const r = await env.DB.prepare('SELECT * FROM reviewers WHERE id = ?').bind(id).first();
+  if (!r) return err('Not found', 404);
+  let { name, email, active } = r;
+  if (body.name !== undefined) { name = clean(body.name, 60); if (!name) return err('Please enter a name.'); }
+  if (body.email !== undefined) { email = normEmail(body.email); if (!email) return err('Please enter a valid email address.'); }
+  if (body.active !== undefined) active = body.active ? 1 : 0;
+  const dupe = await env.DB.prepare('SELECT id FROM reviewers WHERE id != ? AND (name = ? COLLATE NOCASE OR lower(email) = ?)').bind(id, name, email.toLowerCase()).first();
+  if (dupe) return err('Another reviewer already has that name or email.');
+  if (!active && r.active) {
+    const left = await env.DB.prepare('SELECT COUNT(*) n FROM reviewers WHERE active = 1 AND id != ?').bind(id).first();
+    if (!left.n) return err('At least one reviewer must stay in the rotation.');
+  }
+  await env.DB.prepare('UPDATE reviewers SET name = ?, email = ?, active = ? WHERE id = ?').bind(name, email, active, id).run();
+  return adminReviewerList(env);
+}
+async function adminReviewerMove(env, id, dir) {
+  const list = await getReviewers(env);
+  const i = list.findIndex((r) => r.id === id);
+  const j = dir === 'up' ? i - 1 : i + 1;
+  if (i < 0) return err('Not found', 404);
+  if (j >= 0 && j < list.length) {
+    await env.DB.batch([
+      env.DB.prepare('UPDATE reviewers SET position = ? WHERE id = ?').bind(j + 1, list[i].id),
+      env.DB.prepare('UPDATE reviewers SET position = ? WHERE id = ?').bind(i + 1, list[j].id),
+    ]);
+    // normalise any duplicate positions
+    const fresh = await getReviewers(env);
+    await env.DB.batch(fresh.map((r, k) => env.DB.prepare('UPDATE reviewers SET position = ? WHERE id = ?').bind(k + 1, r.id)));
+  }
+  return adminReviewerList(env);
+}
+async function adminReviewerNext(env, body) {
+  const id = parseInt(body.id, 10);
+  const r = await env.DB.prepare('SELECT active FROM reviewers WHERE id = ?').bind(id).first();
+  if (!r) return err('Not found', 404);
+  if (!r.active) return err('That reviewer is not in the rotation. Add them back first.');
+  await env.DB.prepare("INSERT INTO meta (key, value) VALUES ('next_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(id).run();
+  return adminReviewerList(env);
 }
 
 async function adminCsv(env) {
@@ -469,6 +548,11 @@ async function handle(req, env) {
     if (!ADMIN_EMAILS.includes(user.email)) return err('Forbidden', 403);
     if (path === '/api/admin/overview' && method === 'GET') return adminOverview(env);
     if ((m = path.match(/^\/api\/admin\/reassign\/(\d+)$/)) && method === 'POST') return adminReassign(env, parseInt(m[1], 10), body);
+    if (path === '/api/admin/reviewers' && method === 'GET') return adminReviewerList(env);
+    if (path === '/api/admin/reviewers' && method === 'POST') return adminReviewerAdd(env, body);
+    if (path === '/api/admin/reviewers/next' && method === 'POST') return adminReviewerNext(env, body);
+    if ((m = path.match(/^\/api\/admin\/reviewers\/(\d+)\/move$/)) && method === 'POST') return adminReviewerMove(env, parseInt(m[1], 10), body.dir === 'up' ? 'up' : 'down');
+    if ((m = path.match(/^\/api\/admin\/reviewers\/(\d+)$/)) && method === 'POST') return adminReviewerUpdate(env, parseInt(m[1], 10), body);
     if (path === '/api/admin/export.csv' && method === 'GET') return adminCsv(env);
     if ((m = path.match(/^\/api\/admin\/submission\/(\d+)$/)) && method === 'GET') return adminSubmission(env, parseInt(m[1], 10));
     if ((m = path.match(/^\/api\/admin\/status\/(\d+)$/)) && method === 'POST') return adminSetStatus(env, parseInt(m[1], 10), body);

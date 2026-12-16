@@ -1,18 +1,6 @@
-// ---- Edit this file to change reviewers, campuses, or the admin. ----
+// ---- Edit this file to change campuses or the admin. ----
 
-// Reviewers take turns in this order. Set active:false to take someone out of the
-// rotation (teachers already assigned to them keep that reviewer for resubmissions
-// only while they are active).
-export const REVIEWERS = [
-  { name: 'Alex',        email: 'adouglas2@gmail.com',          active: true },
-  { name: 'David',       email: 'jdsmailes@gmail.com',          active: true },
-  { name: 'Nancy',       email: 'nancysorensen33@gmail.com',    active: true },
-  { name: 'Olivia',      email: 'olivia.rocamora@lovett.org',   active: false },
-  { name: 'Mary Claire', email: 'maryclaire.modak@lovett.org',  active: false },
-  { name: 'Bobby',       email: 'bobby.tuttle@lovett.org',      active: true },
-  { name: 'Kavita',      email: 'Kevitachaudhary@gmail.com',    active: true },
-  { name: 'Wade',        email: 'morriswh@gmail.com',           active: true },
-];
+// Reviewers are managed on the site: Admin > Reviewers (add, remove, reorder, choose who is next).
 
 export const CAMPUSES = ['Tamil Nadu', 'Bihar', 'Other'];
 

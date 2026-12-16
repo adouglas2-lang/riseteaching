@@ -414,8 +414,9 @@ function drawAdmin() {
 <div class="tabs">${tab('subs', 'Submissions')}${tab('teachers', 'Teacher progress')}${tab('reviewers', 'Reviewers')}<a class="csv" href="/api/admin/export.csv">Download CSV</a></div>`;
   if (AD.tab === 'subs') h += adminSubs(d, f);
   else if (AD.tab === 'teachers') h += adminTeachers(d);
-  else h += adminReviewers(d);
+  else h += adminReviewers();
   setMain(h, 'Admin');
+  if (AD.tab === 'reviewers') loadReviewers();
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { AD.tab = b.dataset.tab; drawAdmin(); });
   document.querySelectorAll('[data-f]').forEach((el) => el.onchange = el.oninput = () => { f[el.dataset.f] = el.value; const pos = el.selectionStart; drawAdmin(); const n = document.querySelector(`[data-f="${el.dataset.f}"]`); if (n && el.tagName === 'INPUT') { n.focus(); try { n.setSelectionRange(pos, pos); } catch { /* ignore */ } } });
   document.querySelectorAll('[data-resend]').forEach((b) => b.onclick = async () => { b.textContent = '…'; try { const r = await api('/admin/resend/' + b.dataset.resend, { method: 'POST', body: {} }); b.textContent = r.ok ? 'sent' : 'failed'; } catch { b.textContent = 'failed'; } });
@@ -458,10 +459,42 @@ function adminTeachers(d) {
   }
   return h + '</tbody></table></div>';
 }
-function adminReviewers(d) {
-  const rs = d.reviewers;
-  if (!rs.length) return '<p>No submissions yet, so no reviewer has been assigned.</p>';
-  return `<table><thead><tr><th>Reviewer</th><th>Pending</th><th>Passed</th><th>Needs revision</th><th>Total</th></tr></thead><tbody>${rs.sort((a, b) => b.pending - a.pending).map((r) => `<tr><td>${esc(r.name)}</td><td>${r.pending}</td><td>${r.passed}</td><td>${r.revise}</td><td>${r.total}</td></tr>`).join('')}</tbody></table>`;
+function adminReviewers() { return '<div id="revbox"><p class="loading">Loading…</p></div>'; }
+async function loadReviewers(data) {
+  const box = $('#revbox'); if (!box) return;
+  let d = data;
+  if (!d) { try { d = await api('/admin/reviewers'); } catch (ex) { box.innerHTML = `<p class="err">${esc(ex.message)}</p>`; return; } }
+  const rs = d.reviewers, act = rs.filter((r) => r.active);
+  const ni = act.findIndex((r) => r.id === d.nextId);
+  const order = ni < 0 ? act : [...act.slice(ni), ...act.slice(0, ni)];
+  let h = `<p><strong>Next submissions go to:</strong> ${order.map((r, i) => i === 0 ? `<span class="pill ok">${esc(r.name)}</span>` : esc(r.name)).join(' → ')} → (back to ${esc(order[0] ? order[0].name : '')})</p>
+<p class="small">Teachers resubmitting a module always go back to the reviewer they had before, as long as that reviewer is still in the rotation. Taking someone out of the rotation does not move submissions they already have; use Reassign on the Submissions tab for that.</p>
+<div style="overflow:auto"><table><thead><tr><th>Order</th><th>Reviewer</th><th>Rotation</th><th>Pending</th><th>Passed</th><th>Revise</th><th>Total</th><th></th></tr></thead><tbody>`;
+  rs.forEach((r, i) => {
+    const isNext = r.id === d.nextId;
+    h += `<tr class="${r.active ? '' : 'out'}"><td><button class="link-btn" data-mv="${r.id}:up" ${i === 0 ? 'disabled' : ''} aria-label="Move up">▲</button> <button class="link-btn" data-mv="${r.id}:down" ${i === rs.length - 1 ? 'disabled' : ''} aria-label="Move down">▼</button></td>
+<td><strong>${esc(r.name)}</strong><br><span class="small">${esc(r.email)}</span></td>
+<td>${r.active ? (isNext ? '<span class="pill ok">Next up</span>' : '<span class="pill ok">In rotation</span>') : '<span class="pill warn">Out</span>'}</td>
+<td>${r.pending}</td><td>${r.passed}</td><td>${r.revise}</td><td>${r.total}</td>
+<td>${r.active && !isNext ? `<button class="link-btn" data-next="${r.id}">Make next</button> · ` : ''}<button class="link-btn" data-toggle="${r.id}" data-active="${r.active ? 1 : 0}" data-pending="${r.pending}" data-name="${esc(r.name)}">${r.active ? 'Remove from rotation' : 'Add back'}</button> · <button class="link-btn" data-edit="${r.id}" data-name="${esc(r.name)}" data-email="${esc(r.email)}">Edit</button></td></tr>`;
+  });
+  h += `</tbody></table></div>
+<h3>Add a reviewer</h3><form id="addRev" class="filters"><input name="name" placeholder="Name" required maxlength="60"><input name="email" type="email" placeholder="Email address" required><button class="tab on" type="submit">Add to the end of the rotation</button></form><p id="revErr" class="err"></p>`;
+  box.innerHTML = h;
+  const run = async (path, body) => { try { loadReviewers(await api(path, { method: 'POST', body })); } catch (ex) { alert(ex.message); } };
+  box.querySelectorAll('[data-mv]').forEach((b) => b.onclick = () => { const [id, dir] = b.dataset.mv.split(':'); run(`/admin/reviewers/${id}/move`, { dir }); });
+  box.querySelectorAll('[data-next]').forEach((b) => b.onclick = () => run('/admin/reviewers/next', { id: +b.dataset.next }));
+  box.querySelectorAll('[data-toggle]').forEach((b) => b.onclick = () => {
+    const on = b.dataset.active === '1';
+    if (on && !confirm(`Take ${b.dataset.name} out of the rotation? They will get no new submissions.` + (+b.dataset.pending ? `\n\nThey still have ${b.dataset.pending} pending submission(s), which stay with them unless you reassign them.` : ''))) return;
+    run('/admin/reviewers/' + b.dataset.toggle, { active: !on });
+  });
+  box.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => {
+    const name = prompt('Name:', b.dataset.name); if (name === null) return;
+    const email = prompt('Email address:', b.dataset.email); if (email === null) return;
+    run('/admin/reviewers/' + b.dataset.edit, { name, email });
+  });
+  $('#addRev').onsubmit = async (e) => { e.preventDefault(); const f = e.target; try { const nd = await api('/admin/reviewers', { method: 'POST', body: { name: f.name.value, email: f.email.value } }); AD.data = await api('/admin/overview'); loadReviewers(nd); } catch (ex) { $('#revErr').textContent = ex.message; } };
 }
 async function viewAdminSub(id) {
   if (!S.user || !S.user.admin) { setMain('<h1>Not available</h1>'); return; }

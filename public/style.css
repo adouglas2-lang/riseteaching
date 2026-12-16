@@ -168,3 +168,5 @@ td select{margin-top:4px}
 .adq{margin:0 0 14px}.adq-q{font-weight:600}
 .adq-a{margin-top:4px;padding:8px 10px;background:#f6f4ee;border-radius:6px}
 .adq-a.pasted{border-left:3px solid #e08a00}
+tr.out td{opacity:.6}
+.link-btn:disabled{opacity:.3;cursor:default}
