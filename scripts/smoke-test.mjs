@@ -28,6 +28,12 @@ async function signup(email, name, campus, standard) {
 }
 const qids = (mod, std) => Q.modules.find((m) => m.n === mod).lessons.filter((l) => !l.req || std >= l.req).flatMap((l) => l.questions.map((_, i) => `${l.id}-${i + 1}`));
 async function fill(c, ids, text = 'Here is my own thoughtful answer.') { for (const id of ids) { const r = await c.call('PUT', '/api/answers/' + id, { text: id.includes('1.2-') && /-(4|6|8|10|12|14|16|18)$/.test(id) ? '3' : text }); if (r.s !== 200) return false; } return true; }
+const taskIds = (mod, std) => Q.modules.find((m) => m.n === mod).lessons.filter((l) => !l.req || std >= l.req).map((l) => l.id).filter((id) => id !== '1.5' && id !== '7.1');
+// Capstones now need every practice task signed by a mentor teacher; this does that for a teacher.
+async function signAll(teacher, mentorClient, mentorEmail, tasks = ['1.1', '1.2', '1.3', '1.4']) {
+  let x = await teacher.call('PUT', '/api/mentor', { email: mentorEmail }); ok(x.s === 200, 'teacher names a mentor');
+  for (const l of tasks) { x = await mentorClient.call('PUT', `/api/mentor/signoff/${teacher.uid}/${l}`, { signed: true }); if (x.s !== 200) { ok(false, 'mentor sign-off ' + l + ' ' + x.s); return; } }
+}
 const sub = { module: 1, videoLink: 'https://drive.google.com/file/d/abc/view', wentWell: 'Students were engaged.', wouldChange: 'More time.', feedbackRequest: 'Pacing.' };
 
 // static
@@ -43,6 +49,12 @@ r = await fetch(B + '/api/auth/start', { method: 'POST', headers: { 'content-typ
 const stamp = Date.now();
 const adm = await signup('adouglas2@gmail.com', 'Alex Douglas', 'Other', 3);
 const t1 = await signup(`t1-${stamp}@example.com`, 'Priya Teacher', 'Tamil Nadu', 8);
+const mEm = `mentor-${stamp}@example.com`;
+const mentor = new Client();
+await t1.call('PUT', '/api/mentor', { email: mEm });
+{ let x = await mentor.call('POST', '/api/auth/start', { email: mEm }); x = await mentor.call('POST', '/api/auth/code', { email: mEm, name: 'Mia Mentor' }); await mentor.call('POST', '/api/auth/verify', { email: mEm, code: x.d.devCode }); }
+r = await t1.call('POST', '/api/submit', sub); ok(r.s === 409, 'capstone refused until the mentor signs the practice tasks');
+await signAll(t1, mentor, mEm);
 r = await t1.call('POST', '/api/submit', sub); ok(r.s === 400 && r.d.missing?.length > 0, `submit blocked while ${r.d.missing?.length} answers missing`);
 ok(await fill(t1, qids(1, 8)), 'saved all module 1 answers');
 r = await t1.call('POST', '/api/paste', { qid: '1.1-3', chars: 240, preview: 'Attention is a limited resource that varies...' }); ok(r.s === 200, 'paste logged');
@@ -53,6 +65,7 @@ r = await t1.call('POST', '/api/submit', sub); ok(r.s === 200 && r.d.reviewer &&
 const first = r.d.reviewer; const id1 = r.d.id;
 const t2 = await signup(`t2-${stamp}@example.com`, 'Anil Teacher', 'Bihar', 3);
 ok(await fill(t2, qids(1, 3)), 'user 2 answers');
+await signAll(t2, mentor, mEm, ['1.1', '1.2', '1.3', '1.4']);
 r = await t2.call('POST', '/api/submit', sub); ok(r.s === 200 && r.d.reviewer !== first, `second teacher gets next reviewer: ${r.d.reviewer}`);
 r = await t1.call('POST', '/api/submit', sub); ok(r.s === 200 && r.d.resubmission && r.d.reviewer === first, `resubmission goes to same reviewer: ${r.d.reviewer}`);
 // conditional lessons: standard 3 teacher is not required to answer 4.4 / 6.5
@@ -66,8 +79,8 @@ r = await t3.call('POST', '/api/admin/unlock/' + t3.uid, { upto: 7 }); ok(r.s ==
 r = await adm.call('POST', '/api/admin/unlock/' + t3.uid, { upto: 9 }); ok(r.s === 400, 'bad unlock value rejected');
 r = await adm.call('POST', '/api/admin/unlock/' + t3.uid, { upto: 7 }); ok(r.s === 200, 'admin can unlock modules by hand');
 r = await t3.call('GET', '/api/state'); ok(r.d.unlockedUpTo === 7, 'manual unlock opens all modules');
-ok(await fill(t3, qids(4, 3)), 'user 3 answers module 4'); r = await t3.call('POST', '/api/submit', { ...sub, module: 4 }); ok(r.s === 200, 'module 4 submits without 4.4 for standard 3');
-r = await t3.call('POST', '/api/submit', { ...sub, module: 7 }); ok(r.s === 200, 'module 7 (no questions) submits');
+ok(await fill(t3, qids(4, 3)), 'user 3 answers module 4'); await signAll(t3, mentor, mEm, taskIds(4, 3)); r = await t3.call('POST', '/api/submit', { ...sub, module: 4 }); ok(r.s === 200, 'module 4 submits without 4.4 for standard 3');
+await signAll(t3, mentor, mEm, taskIds(7, 3)); r = await t3.call('POST', '/api/submit', { ...sub, module: 7 }); ok(r.s === 200, 'module 7 (no questions) submits');
 r = await t3.call('GET', '/api/admin/overview'); ok(r.s === 403, 'non-admin cannot see admin');
 r = await t3.call('PUT', '/api/answers/9.9-1', { text: 'x' }); ok(r.s === 404, 'unknown question rejected');
 r = await t3.call('PUT', '/api/progress/4.1', { done: true }); ok(r.s === 200, 'progress saved');
@@ -119,7 +132,7 @@ r = await adm.call('POST', '/api/admin/reviewers', { name: 'Zed', email: 'zed@ex
 r = await adm.call('POST', `/api/admin/reviewers/${zed.id}/move`, { dir: 'up' }); ok(r.d.reviewers.findIndex((x) => x.name === 'Zed') === 5, 'reviewer moved up');
 r = await adm.call('POST', '/api/admin/reviewers/next', { id: zed.id }); ok(r.d.nextId === zed.id, 'Zed set as next in the rotation');
 const tz = await signup(`tz-${stamp}@example.com`, 'Zed Teacher', 'Other', 3);
-ok(await fill(tz, qids(1, 3)), 'zed teacher answers'); r = await tz.call('POST', '/api/submit', sub); ok(r.s === 200 && r.d.reviewer === 'Zed', 'next submission goes to the chosen next reviewer');
+ok(await fill(tz, qids(1, 3)), 'zed teacher answers'); await signAll(tz, mentor, mEm); r = await tz.call('POST', '/api/submit', sub); ok(r.s === 200 && r.d.reviewer === 'Zed', 'next submission goes to the chosen next reviewer');
 r = await adm.call('GET', '/api/admin/reviewers'); const afterZ = r.d.reviewers.filter((x) => x.active); const zi = afterZ.findIndex((x) => x.name === 'Zed');
 ok(r.d.nextId === afterZ[(zi + 1) % afterZ.length].id, 'rotation continues with whoever follows Zed');
 r = await adm.call('POST', `/api/admin/reviewers/${zed.id}`, { active: false }); ok(r.s === 200 && !r.d.reviewers.find((x) => x.id === zed.id).active, 'Zed removed from rotation');
