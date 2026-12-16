@@ -47,6 +47,21 @@ a module, submit, and check the email arrives. Then restore the reviewers and de
   (Lesson text lives in `public/content.json`, generated from the old Wix site by the same script.)
 - Look at the data: `npx wrangler d1 execute riseteaching --remote --command "SELECT * FROM users"`.
 
+## Digital checklists: mentors, principals, observations
+
+Each module's checklist now runs on the site.
+
+- **Teachers** enter their mentor teacher's email once (My certification checklist, or Profile). The mentor gets an invite email. A "Remind my mentor" button sends one reminder per 24 hours.
+- **Mentor teachers** sign in with an emailed code like everyone else. If they have no account yet, they only need to give their name. They sign off each practice task for their mentees; every sign-off stores the mentor's name and a timestamp and cannot be unticked by the teacher. Lessons 1.5 and 7.1 have no practice task.
+- **Principals** are added by an admin under Admin > Principals (name, email, campuses). They cannot sign up on their own. A principal sees a grid of the teachers on their campuses, logs an observation per teacher per module (date, notes, photos of handwritten notes) and signs it off. Teachers see only the date and sign-off, never the notes or photos.
+- Sign-offs are shown in the reviewer email for each capstone but are not required to submit.
+
+Photos are shrunk in the browser and stored in D1. If you later enable R2, add an R2 binding named `PHOTOS` in wrangler.toml and new photos will go there instead.
+
+**Before deploying this version**, apply `migrations/004-mentor-principal.sql` to the live database (`wrangler d1 execute riseteaching --remote --file=migrations/004-mentor-principal.sql`; skip any ALTER that reports a duplicate column). Cloudflare's automatic build deploys code but does not run migrations.
+
+Test the new flows locally with `npm run dev` in one terminal and `npm run test:checklist` in another.
+
 ## Things to know
 
 - Gmail limit: a regular Gmail account can send only about 100 emails a day through Apps Script.

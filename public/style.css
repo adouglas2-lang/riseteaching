@@ -171,3 +171,49 @@ td select{margin-top:4px}
 tr.out td{opacity:.6}
 .link-btn:disabled{opacity:.3;cursor:default}
 .modcard.locked{opacity:.65;background:#f3f1ea}
+
+/* ---- digital checklist: navigation ---- */
+#nav .nav-h{font:700 .72rem var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:16px 10px 4px;padding-top:12px;border-top:1px solid var(--line)}
+#nav .nav-main{font-weight:600;background:#fff;border:1px solid var(--line);margin:6px 0}
+#nav .nav-main[aria-current="page"]{border-color:var(--teal)}
+#nav .nav-campus{padding-left:22px;font-size:.92rem}
+.navbadge{display:inline-block;margin-left:6px;padding:0 7px;border-radius:99px;background:var(--teal-l);color:var(--teal-d);font-size:.76rem;font-weight:700;line-height:1.6}
+#nav a[aria-current="page"] .navbadge{background:rgba(255,255,255,.25);color:#fff}
+main.wide{max-width:1180px}
+
+/* ---- digital checklist: teacher pages ---- */
+.signoff{border-left:4px solid var(--teal)}
+.signoff h2{font-size:1.2rem}
+.cktable td:first-child{width:62%}
+.cktable .muted-row td{opacity:.55}
+@media print{.card .btn,#mentorBox,.crumb{display:none!important}main{padding:0}.cktable{font-size:12pt}}
+
+/* ---- mentor ---- */
+.mmod{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:4px 16px 10px;margin:14px 0}
+.mmod summary{cursor:pointer;padding:10px 0;font-size:1.02rem}
+
+/* ---- principal ---- */
+.ptable td,.ptable th{text-align:center;vertical-align:middle;padding:6px 6px}
+.ptable td:first-child,.ptable th:first-child{text-align:left;min-width:190px}
+.pcell a{display:flex;flex-direction:column;align-items:center;gap:3px;text-decoration:none;color:var(--ink);padding:4px 2px;border-radius:8px;min-width:76px}
+.pcell a:hover{background:var(--teal-l)}
+.pc-tasks{font-weight:700;font-size:.9rem}
+.pc-obs{display:inline-block;padding:0 8px;border-radius:99px;font-size:.74rem;font-weight:700;line-height:1.6}
+.pc-obs.none{color:#aaa;font-weight:400}
+.pc-obs.due{background:var(--amber-l);color:#8a5200;border:1px dashed var(--amber)}
+.pc-obs.logged{background:#e8eef9;color:#2a4a8a}
+.pc-obs.signed{background:var(--green-l);color:var(--green)}
+.pc-cap{font-size:.72rem;color:var(--muted)}
+.pc-cap.passed{color:var(--green);font-weight:700}.pc-cap.revise{color:#9b2c1d;font-weight:700}
+.lockedcell{opacity:.5}
+.pr-legend{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:8px 0}
+.campus{margin:28px 0 36px}
+.campus>h2{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.obs h3{font-size:1.05rem;margin:1.1em 0 .3em}
+.so-list{list-style:none;padding:0;margin:0}
+.so-list li{margin:.25em 0}
+.photos{display:flex;flex-wrap:wrap;gap:12px;margin:4px 0 10px}
+.photos figure{margin:0;width:150px}
+.photos img{width:150px;height:150px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
+.photos .link-btn{font-size:.85rem;color:var(--red)}
+input[type=date]{font:inherit;padding:9px 12px;border:1.5px solid #b9b1a1;border-radius:9px;background:#fff}
