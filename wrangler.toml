@@ -18,10 +18,10 @@ database_id = "e21e9182-c2f9-45e5-bd24-84db75aea1f2"
 crons = ["*/15 * * * *"]
 
 # Uncomment AFTER you have bought riseteaching.org on Cloudflare, then run `npx wrangler deploy` again:
-# routes = [
-#   { pattern = "riseteaching.org", custom_domain = true },
-#   { pattern = "www.riseteaching.org", custom_domain = true }
-# ]
+routes = [
+  { pattern = "riseteaching.org", custom_domain = true },
+  { pattern = "www.riseteaching.org", custom_domain = true }
+]
 
 [vars]
 SITE_URL = "https://riseteaching.org"
