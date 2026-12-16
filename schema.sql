@@ -104,3 +104,8 @@ INSERT OR IGNORE INTO reviewers (id, name, email, active, position) VALUES
   (6, 'Wade',   'morriswh@gmail.com',        1, 6);
 -- Keep the rotation where it was: next in line = (old counter mod 6) + 1.
 INSERT OR IGNORE INTO meta (key, value) SELECT 'next_id', (value % 6) + 1 FROM meta WHERE key = 'rotation';
+
+CREATE TABLE IF NOT EXISTS unlocks (
+  user_id  INTEGER PRIMARY KEY REFERENCES users(id),
+  upto     INTEGER NOT NULL
+);

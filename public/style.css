@@ -170,3 +170,4 @@ td select{margin-top:4px}
 .adq-a.pasted{border-left:3px solid #e08a00}
 tr.out td{opacity:.6}
 .link-btn:disabled{opacity:.3;cursor:default}
+.modcard.locked{opacity:.65;background:#f3f1ea}

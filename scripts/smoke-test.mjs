@@ -23,6 +23,7 @@ async function signup(email, name, campus, standard) {
   ok(bad.s === 400, 'wrong code rejected');
   r = await c.call('POST', '/api/auth/verify', { email, code: r.d.devCode });
   ok(r.s === 200 && r.d.user.email === email, 'verified + session cookie set');
+  c.uid = r.d.user.id;
   return c;
 }
 const qids = (mod, std) => Q.modules.find((m) => m.n === mod).lessons.filter((l) => !l.req || std >= l.req).flatMap((l) => l.questions.map((_, i) => `${l.id}-${i + 1}`));
@@ -40,6 +41,7 @@ r = await c1.call('POST', '/api/auth/code', { email: 'x@example.com', name: 'X',
 r = await fetch(B + '/api/auth/start', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: '{"email":"a@b.co"}' }); ok(r.status === 403, 'cross-site POST blocked');
 
 const stamp = Date.now();
+const adm = await signup('adouglas2@gmail.com', 'Alex Douglas', 'Other', 3);
 const t1 = await signup(`t1-${stamp}@example.com`, 'Priya Teacher', 'Tamil Nadu', 8);
 r = await t1.call('POST', '/api/submit', sub); ok(r.s === 400 && r.d.missing?.length > 0, `submit blocked while ${r.d.missing?.length} answers missing`);
 ok(await fill(t1, qids(1, 8)), 'saved all module 1 answers');
@@ -56,6 +58,14 @@ r = await t1.call('POST', '/api/submit', sub); ok(r.s === 200 && r.d.resubmissio
 // conditional lessons: standard 3 teacher is not required to answer 4.4 / 6.5
 ok(!qids(4, 3).some((x) => x.startsWith('4.4')) && qids(4, 8).some((x) => x.startsWith('4.4')), 'lesson 4.4 only required for standard >= 4');
 const t3 = await signup(`t3-${stamp}@example.com`, 'Sam Teacher', 'Other', 3);
+r = await t3.call('POST', '/api/submit', { ...sub, module: 4 }); ok(r.s === 403 && r.d.locked, 'locked module cannot be submitted');
+r = await t3.call('PUT', '/api/answers/4.1-1', { text: 'x' }); ok(r.s === 403, 'locked module cannot be answered');
+r = await t3.call('PUT', '/api/progress/4.1', { done: true }); ok(r.s === 403, 'locked lesson cannot be marked complete');
+r = await t3.call('GET', '/api/state'); ok(r.d.unlockedUpTo === 1, 'new teacher has only module 1 unlocked');
+r = await t3.call('POST', '/api/admin/unlock/' + t3.uid, { upto: 7 }); ok(r.s === 403, 'teachers cannot unlock themselves');
+r = await adm.call('POST', '/api/admin/unlock/' + t3.uid, { upto: 9 }); ok(r.s === 400, 'bad unlock value rejected');
+r = await adm.call('POST', '/api/admin/unlock/' + t3.uid, { upto: 7 }); ok(r.s === 200, 'admin can unlock modules by hand');
+r = await t3.call('GET', '/api/state'); ok(r.d.unlockedUpTo === 7, 'manual unlock opens all modules');
 ok(await fill(t3, qids(4, 3)), 'user 3 answers module 4'); r = await t3.call('POST', '/api/submit', { ...sub, module: 4 }); ok(r.s === 200, 'module 4 submits without 4.4 for standard 3');
 r = await t3.call('POST', '/api/submit', { ...sub, module: 7 }); ok(r.s === 200, 'module 7 (no questions) submits');
 r = await t3.call('GET', '/api/admin/overview'); ok(r.s === 403, 'non-admin cannot see admin');
@@ -63,9 +73,6 @@ r = await t3.call('PUT', '/api/answers/9.9-1', { text: 'x' }); ok(r.s === 404, '
 r = await t3.call('PUT', '/api/progress/4.1', { done: true }); ok(r.s === 200, 'progress saved');
 // ---- admin dashboard + review links ----
 
-const ad = await signup('adouglas2@gmail.com', 'Alex Douglas', 'Other', 3).catch(() => null);
-let adm = ad;
-if (!adm) { adm = new Client(); }
 r = await adm.call('GET', '/api/admin/overview'); ok(r.s === 200 && Array.isArray(r.d.teachers) && Array.isArray(r.d.reviewers), 'admin overview has teachers and reviewers');
 const ov = r.d;
 const row1 = ov.submissions.find((x) => x.id === id1);
@@ -85,6 +92,15 @@ ok(pg.status === 200 && html.includes('Passed') && html.includes('Needs revision
 r = await adm.call('GET', '/api/admin/overview'); ok(r.d.submissions.find((x) => x.id === id1).review_status === 'revise', 'opening the link does not change status (GET is safe)');
 pg = await fetch(B + '/api/review/' + tok + '?s=passed', { method: 'POST' }); html = await pg.text(); ok(pg.status === 200 && html.includes('Saved'), 'reviewer POST records status');
 r = await adm.call('GET', '/api/admin/overview'); const done = r.d.submissions.find((x) => x.id === id1); ok(done.review_status === 'passed' && done.reviewed_at, 'status is passed with a date');
+// ---- gating follows the Passed status ----
+r = await t1.call('GET', '/api/state'); ok(r.d.unlockedUpTo === 2 && r.d.submissions.find((x) => x.id === id1).status === 'passed', 'passing module 1 unlocks module 2 (and only 2)');
+r = await t1.call('PUT', '/api/answers/2.1-1', { text: 'unlocked now' }); ok(r.s === 200, 'module 2 answers now save');
+r = await t1.call('PUT', '/api/answers/3.1-1', { text: 'still locked' }); ok(r.s === 403, 'module 3 is still locked');
+r = await t1.call('POST', '/api/submit', { ...sub, module: 3 }); ok(r.s === 403, 'module 3 cannot be submitted yet');
+r = await adm.call('GET', '/api/admin/overview'); const tt = r.d.teachers.find((t) => t.email.startsWith('t1-')); ok(tt.unlocked === 2, 'admin overview shows how far each teacher is unlocked');
+r = await t2.call('GET', '/api/state'); ok(r.d.unlockedUpTo === 1, 'a teacher whose module 1 is still pending stays on module 1');
+r = await adm.call('POST', '/api/admin/status/' + id1, { status: 'revise' }); r = await t1.call('GET', '/api/state'); ok(r.d.unlockedUpTo === 1, 'un-passing a submission locks the next module again');
+r = await adm.call('POST', '/api/admin/status/' + id1, { status: 'passed' });
 r = await adm.call('GET', '/api/admin/overview'); ok(r.d.activeReviewers.length === 6, 'overview lists the 6 active reviewers');
 const other = r.d.activeReviewers.find((n) => n !== first);
 r = await adm.call('POST', '/api/admin/reassign/' + id1, { reviewer: 'Olivia' }); ok(r.s === 400, 'cannot reassign to an inactive reviewer');

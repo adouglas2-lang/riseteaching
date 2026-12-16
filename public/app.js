@@ -4,7 +4,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const CAMPUSES = ['Tamil Nadu', 'Bihar', 'Other'];
 
 let C = null; // course content (public/content.json)
-const S = { user: null, answers: {}, pasted: {}, progress: new Set(), subs: [] };
+const S = { user: null, answers: {}, pasted: {}, progress: new Set(), subs: [], upto: 99 };
 
 // ---------- API ----------
 async function api(path, opt = {}) {
@@ -30,8 +30,8 @@ async function loadState() {
     const d = await api('/state');
     if (!d.user) throw new Error('signed out');
     S.user = d.user; S.answers = d.answers || {}; S.pasted = d.pasted || {};
-    S.progress = new Set(d.progress); S.subs = d.submissions || [];
-  } catch { S.user = null; S.answers = {}; S.pasted = {}; S.progress = new Set(); S.subs = []; }
+    S.progress = new Set(d.progress); S.subs = d.submissions || []; S.upto = d.unlockedUpTo || 1;
+  } catch { S.user = null; S.answers = {}; S.pasted = {}; S.progress = new Set(); S.subs = []; S.upto = 99; }
 }
 
 // ---------- content helpers ----------
@@ -47,6 +47,19 @@ function answeredCount(l) {
 function moduleLessons(m) { return m.lessons.filter(needed); }
 function moduleDone(m) { return moduleLessons(m).filter((l) => S.progress.has(l.id)).length; }
 
+// ---------- module gating ----------
+const isLocked = (n) => !!S.user && n > S.upto;
+const subStatus = (n) => { const x = S.subs.filter((q) => q.module === n); return x.some((q) => q.status === 'passed') ? 'passed' : x.length ? x[0].status || 'pending' : null; };
+function lockedView(n) {
+  const m = mod(n), pm = mod(n - 1);
+  const st = subStatus(n - 1);
+  const latest = S.subs.find((q) => q.module === n - 1);
+  const why = st === 'pending' ? `Your Module ${n - 1} submission is with your reviewer${latest ? ', <strong>' + esc(latest.reviewer) + '</strong>' : ''}. This module opens as soon as they mark it Passed.`
+    : st === 'revise' ? `Your reviewer asked for changes to your Module ${n - 1} demonstration. Please revise and resubmit it. This module opens once it is marked Passed.`
+    : `To unlock it, complete Module ${n - 1} and submit your capstone demonstration. This module opens once your reviewer marks it Passed.`;
+  setMain(`<p class="crumb">Module ${n}</p><h1>🔒 ${esc(m.title)}</h1><div class="notice"><strong>Module ${n} is locked.</strong> ${why}</div><p><a class="btn" href="#/c/${n - 1}">Go to the Module ${n - 1} capstone${pm ? ': ' + esc(pm.title) : ''}</a></p><p class="small">If you already completed Module ${n - 1} before this site existed, ask the program administrator to unlock this module for you.</p>`, `Module ${n} (locked)`);
+}
+
 // ---------- chrome (nav + user box) ----------
 function currentRoute() { return (location.hash.replace(/^#/, '') || '/').split('?')[0]; }
 function renderChrome() {
@@ -56,7 +69,7 @@ function renderChrome() {
     ? `<a class="who" href="#/me">${esc(S.user.name)}</a>${S.user.admin ? '<a href="#/admin">Admin</a>' : ''}<button class="link-btn" id="signout">Sign out</button>`
     : `<a class="btn secondary" style="padding:6px 14px" href="#/signin">Sign in</a>`;
   const so = $('#signout');
-  if (so) so.onclick = async () => { try { await api('/auth/logout', { method: 'POST', body: {} }); } catch { /* ignore */ } S.user = null; S.answers = {}; S.progress = new Set(); S.subs = []; renderChrome(); location.hash = '#/'; };
+  if (so) so.onclick = async () => { try { await api('/auth/logout', { method: 'POST', body: {} }); } catch { /* ignore */ } S.user = null; S.answers = {}; S.progress = new Set(); S.subs = []; S.upto = 99; renderChrome(); location.hash = '#/'; };
 
   if (!C) return;
   const cur = (r) => (route === r ? ' aria-current="page"' : '');
@@ -64,13 +77,13 @@ function renderChrome() {
   let h = `<a class="nav-home" href="#/"${cur('/')}>Home</a>`;
   for (const m of C.modules) {
     const total = moduleLessons(m).length, done = moduleDone(m);
-    h += `<details${curMod === m.n ? ' open' : ''}><summary>Module ${m.n}: ${esc(m.title)}</summary><div class="sub">`;
+    h += `<details${curMod === m.n ? ' open' : ''}><summary>${isLocked(m.n) ? '🔒 ' : ''}Module ${m.n}: ${esc(m.title)}</summary><div class="sub">`;
     h += `<a href="#/m/${m.n}"${cur('/m/' + m.n)}>Introduction</a>`;
     for (const l of m.lessons) {
       const ok = needed(l);
       h += `<a href="#/l/${l.id}"${cur('/l/' + l.id)} class="${S.progress.has(l.id) ? 'done' : ''}${ok ? '' : ' muted-item'}">${esc(l.id)} ${esc(l.title)}</a>`;
     }
-    h += `<a class="submit-link" href="#/c/${m.n}"${cur('/c/' + m.n)}>Capstone &amp; submit${S.subs.some((s) => s.module === m.n) ? ' ✓' : ''}</a>`;
+    h += `<a class="submit-link" href="#/c/${m.n}"${cur('/c/' + m.n)}>Capstone &amp; submit${subStatus(m.n) === 'passed' ? ' ✓' : subStatus(m.n) ? ' …' : ''}</a>`;
     h += `<div class="small" style="padding:2px 10px">${done} of ${total} lessons marked complete</div>`;
     h += `</div></details>`;
   }
@@ -116,8 +129,9 @@ function viewHome() {
     h += `<div class="card"><h2>Welcome back, ${esc(S.user.name.split(' ')[0])}</h2><div class="modgrid">`;
     for (const m of C.modules) {
       const total = moduleLessons(m).length, done = moduleDone(m);
-      const sub = S.subs.find((s) => s.module === m.n);
-      h += `<a class="modcard" href="#/m/${m.n}"><b>Module ${m.n}: ${esc(m.title)}</b><div class="meta">${done} of ${total} lessons complete${sub ? ' · submitted for review' : ''}</div><div class="bar"><i style="width:${total ? Math.round((done / total) * 100) : 0}%"></i></div></a>`;
+      const st = subStatus(m.n), lk = isLocked(m.n);
+      const stTxt = st === 'passed' ? ' · passed ✓' : st === 'revise' ? ' · needs revision' : st ? ' · in review' : '';
+      h += `<a class="modcard${lk ? ' locked' : ''}" href="#/m/${m.n}"><b>${lk ? '🔒 ' : ''}Module ${m.n}: ${esc(m.title)}</b><div class="meta">${lk ? `Locked until Module ${m.n - 1} is passed` : `${done} of ${total} lessons complete${stTxt}`}</div><div class="bar"><i style="width:${total ? Math.round((done / total) * 100) : 0}%"></i></div></a>`;
     }
     h += `</div></div>`;
   } else {
@@ -132,6 +146,7 @@ function viewHome() {
 function viewModule(n) {
   const m = mod(n);
   if (!m) return setMain('<h1>Module not found</h1>');
+  if (isLocked(m.n)) return lockedView(m.n);
   let h = `<p class="crumb">Module ${m.n}</p><h1>${esc(m.title)}</h1><div class="prose">${m.introHtml || ''}</div>`;
   h += `<div class="card"><h2>Lessons</h2><ol style="padding-left:1.2em">`;
   for (const l of m.lessons) {
@@ -232,6 +247,7 @@ function viewLesson(id) {
   const l = lessonById(id);
   if (!l) return setMain('<h1>Lesson not found</h1>');
   const m = l.mod;
+  if (isLocked(m.n)) return lockedView(m.n);
   let body = l.html || '';
   if (hasQs(l)) {
     const nums = qNumbers(l);
@@ -263,6 +279,7 @@ function viewLesson(id) {
 function viewCapstone(n) {
   const m = mod(n);
   if (!m) return setMain('<h1>Module not found</h1>');
+  if (isLocked(m.n)) return lockedView(m.n);
   let h = `<p class="crumb"><a href="#/m/${m.n}">Module ${m.n}: ${esc(m.title)}</a></p><h1>Capstone Demonstration</h1><div class="prose">${m.capstoneHtml || ''}</div>`;
   h += `<div class="card" id="submitCard"><h2>Submit Module ${m.n} for review</h2>${submitInner(m)}</div>`;
   setMain(h, `Module ${m.n} capstone`);
@@ -277,7 +294,7 @@ function submitInner(m) {
   let h = '';
   if (prior.length) {
     const p = prior[0];
-    h += `<div class="notice ok">You submitted this module on ${new Date(p.at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}. Your reviewer is <strong>${esc(p.reviewer)}</strong>. If you submit again, it counts as a resubmission and goes to the same reviewer.</div>`;
+    h += `<div class="notice ok">You submitted this module on ${new Date(p.at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}. Your reviewer is <strong>${esc(p.reviewer)}</strong>. Status: <strong>${p.status === 'passed' ? 'Passed' : p.status === 'revise' ? 'Needs revision' : 'Waiting for review'}</strong>. If you submit again, it counts as a resubmission and goes to the same reviewer.</div>`;
   }
   if (lessons.length) {
     h += `<h3>Your reflection answers</h3><table><thead><tr><th>Lesson</th><th>Answered</th></tr></thead><tbody>`;
@@ -421,6 +438,11 @@ function drawAdmin() {
   document.querySelectorAll('[data-f]').forEach((el) => el.onchange = el.oninput = () => { f[el.dataset.f] = el.value; const pos = el.selectionStart; drawAdmin(); const n = document.querySelector(`[data-f="${el.dataset.f}"]`); if (n && el.tagName === 'INPUT') { n.focus(); try { n.setSelectionRange(pos, pos); } catch { /* ignore */ } } });
   document.querySelectorAll('[data-resend]').forEach((b) => b.onclick = async () => { b.textContent = '…'; try { const r = await api('/admin/resend/' + b.dataset.resend, { method: 'POST', body: {} }); b.textContent = r.ok ? 'sent' : 'failed'; } catch { b.textContent = 'failed'; } });
   document.querySelectorAll('[data-reassign]').forEach((el) => el.onchange = () => doReassign(el.dataset.reassign, el.value, el.dataset.cur, async (ok) => { if (ok) { AD.data = await api('/admin/overview'); } drawAdmin(); }));
+  document.querySelectorAll('[data-unlock]').forEach((el) => el.onchange = async () => {
+    if (!el.value) return;
+    if (!confirm(`Unlock Modules 1 through ${el.value} for ${el.dataset.name}?`)) { drawAdmin(); return; }
+    try { await api('/admin/unlock/' + el.dataset.unlock, { method: 'POST', body: { upto: +el.value } }); AD.data = await api('/admin/overview'); drawAdmin(); } catch (ex) { alert(ex.message); }
+  });
   document.querySelectorAll('[data-quick]').forEach((el) => el.onchange = async () => {
     const [id] = el.dataset.quick.split(':');
     try { await api('/admin/status/' + id, { method: 'POST', body: { status: el.value } }); const x = AD.data.submissions.find((y) => String(y.id) === id); if (x) x.review_status = el.value; drawAdmin(); } catch (ex) { alert(ex.message); }
@@ -448,14 +470,15 @@ function adminSubs(d, f) {
   return h + '</tbody></table></div>';
 }
 function adminTeachers(d) {
-  const cell = (m) => {
+  const cell = (m, t) => {
     if (m.sub) return `<a href="#/admin/s/${m.sub.id}" class="cell ${m.sub.status}">${m.sub.status === 'passed' ? 'Passed' : m.sub.status === 'revise' ? 'Revise' : 'In review'}</a>`;
+    if (m.n > t.unlocked) return '<span class="cell none" title="Locked">🔒</span>';
     if (m.done === 0) return '<span class="cell none">–</span>';
     return `<span class="cell prog">${m.done}/${m.total}</span>`;
   };
-  let h = `<p class="small">Each box shows lessons marked complete (done/total). Once a teacher submits, it shows the review status. Click it to open the submission.</p><div style="overflow:auto"><table><thead><tr><th>Teacher</th><th>Campus</th>${d.modules.map((m) => `<th title="${esc(m.title)}">M${m.n}</th>`).join('')}<th>Last active</th></tr></thead><tbody>`;
+  let h = `<p class="small">Each box shows lessons marked complete (done/total). Once a teacher submits, it shows the review status. Click it to open the submission. A 🔒 means the module is still locked for that teacher: modules open when the previous capstone is marked Passed, or you can unlock them by hand.</p><div style="overflow:auto"><table><thead><tr><th>Teacher</th><th>Campus</th>${d.modules.map((m) => `<th title="${esc(m.title)}">M${m.n}</th>`).join('')}<th>Last active</th><th>Unlock</th></tr></thead><tbody>`;
   for (const t of d.teachers) {
-    h += `<tr><td>${esc(t.name)}<br><span class="small">${esc(t.email)} · std ${t.standard}</span></td><td>${esc(t.campus)}</td>${t.modules.map((m) => `<td>${cell(m)}</td>`).join('')}<td>${t.last ? fmtDay(t.last) : '<span class="small">never</span>'}</td></tr>`;
+    h += `<tr><td>${esc(t.name)}<br><span class="small">${esc(t.email)} · std ${t.standard}</span></td><td>${esc(t.campus)}</td>${t.modules.map((m) => `<td>${cell(m, t)}</td>`).join('')}<td>${t.last ? fmtDay(t.last) : '<span class="small">never</span>'}</td><td><select data-unlock="${t.id}" data-name="${esc(t.name)}" aria-label="Unlock modules"><option value="">Unlock…</option>${d.modules.map((m) => `<option value="${m.n}">Through Module ${m.n}</option>`).join('')}</select>${t.manual > 1 ? `<br><span class="small">manual: through M${t.manual}</span>` : ''}</td></tr>`;
   }
   return h + '</tbody></table></div>';
 }

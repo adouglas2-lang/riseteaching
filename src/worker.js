@@ -51,6 +51,27 @@ function requiredFor(moduleN, standard) {
   return { mod: m, items: out };
 }
 
+// ---------- module gating ----------
+// Module 1 is always open. Module N+1 opens when a module N submission has been marked Passed
+// (or an admin unlocked it by hand). Admins can open everything.
+const LOCK_MSG = (n) => `Module ${n} is locked until your reviewer marks your Module ${n - 1} capstone demonstration as Passed.`;
+async function unlockedUpTo(env, user) {
+  if (ADMIN_EMAILS.includes(user.email)) return MODULES.length;
+  const [p, u] = await Promise.all([
+    env.DB.prepare("SELECT DISTINCT module FROM submissions WHERE user_id = ? AND review_status = 'passed'").bind(user.id).all(),
+    env.DB.prepare('SELECT upto FROM unlocks WHERE user_id = ?').bind(user.id).first(),
+  ]);
+  const passed = new Set(p.results.map((r) => r.module));
+  let n = 1;
+  while (n < MODULES.length && passed.has(n)) n++;
+  return Math.max(n, u ? u.upto : 1);
+}
+const moduleOfId = (id) => parseInt(String(id).charAt(0), 10);
+async function lockedResponse(env, user, moduleN) {
+  const upto = await unlockedUpTo(env, user);
+  return moduleN > upto ? err(LOCK_MSG(moduleN), 403, { locked: true }) : null;
+}
+
 // ---------- sessions ----------
 async function getUser(req, env) {
   const m = (req.headers.get('cookie') || '').match(/(?:^|;\s*)rise_session=([a-f0-9]{64})/);
@@ -149,20 +170,23 @@ async function getState(env, user) {
   const [ans, prog, subs] = await Promise.all([
     env.DB.prepare('SELECT qid, text, updated_at FROM answers WHERE user_id = ?').bind(user.id).all(),
     env.DB.prepare('SELECT lesson_id FROM progress WHERE user_id = ?').bind(user.id).all(),
-    env.DB.prepare('SELECT id, module, reviewer_name, is_resubmission, email_sent, created_at FROM submissions WHERE user_id = ? ORDER BY id DESC').bind(user.id).all(),
+    env.DB.prepare('SELECT id, module, reviewer_name, is_resubmission, email_sent, created_at, review_status FROM submissions WHERE user_id = ? ORDER BY id DESC').bind(user.id).all(),
   ]);
+  const upto = await unlockedUpTo(env, user);
   const answers = {};
   for (const r of ans.results) answers[r.qid] = { t: r.text, u: r.updated_at };
   return json({
     user: publicUser(user),
     answers,
     progress: prog.results.map((r) => r.lesson_id),
-    submissions: subs.results.map((s) => ({ id: s.id, module: s.module, reviewer: s.reviewer_name, resubmission: !!s.is_resubmission, emailSent: !!s.email_sent, at: s.created_at })),
+    submissions: subs.results.map((s) => ({ id: s.id, module: s.module, reviewer: s.reviewer_name, resubmission: !!s.is_resubmission, emailSent: !!s.email_sent, at: s.created_at, status: s.review_status })),
+    unlockedUpTo: upto,
   });
 }
 
 async function saveAnswer(env, user, id, body) {
   if (!ALL_QIDS.has(id)) return err('Unknown question.', 404);
+  { const lk = await lockedResponse(env, user, moduleOfId(id)); if (lk) return lk; }
   const text = String(body.text ?? '').replace(/\u0000/g, '');
   if (text.length > MAX_ANSWER) return err('That answer is too long.');
   const now = Date.now();
@@ -186,6 +210,7 @@ async function logPaste(env, user, body) {
 async function setProgress(env, user, lessonId, body) {
   const known = MODULES.some((m) => m.lessons.some((l) => l.id === lessonId)) || /^\d\.0$/.test(lessonId);
   if (!known) return err('Unknown lesson.', 404);
+  { const lk = await lockedResponse(env, user, moduleOfId(lessonId)); if (lk) return lk; }
   if (body.done) {
     await env.DB.prepare('INSERT OR IGNORE INTO progress (user_id, lesson_id, done_at) VALUES (?, ?, ?)').bind(user.id, lessonId, Date.now()).run();
   } else {
@@ -237,6 +262,7 @@ async function submit(env, user, body) {
   const moduleN = parseInt(body.module, 10);
   const req = requiredFor(moduleN, user.standard);
   if (!req) return err('Unknown module.', 404);
+  { const lk = await lockedResponse(env, user, moduleN); if (lk) return lk; }
 
   const video = clean(body.videoLink, 600);
   const wentWell = clean(body.wentWell, 5000);
@@ -357,6 +383,9 @@ async function adminOverview(env) {
   const doneBy = {}, lastBy = {}, ansBy = {};
   for (const r of prog.results) { (doneBy[r.user_id] ||= new Set()).add(r.lesson_id); lastBy[r.user_id] = Math.max(lastBy[r.user_id] || 0, r.done_at); }
   for (const r of ansAgg.results) { ansBy[r.user_id] = r.n; lastBy[r.user_id] = Math.max(lastBy[r.user_id] || 0, r.last || 0); }
+  const passedBy = {};
+  for (const x of subs.results) if (x.review_status === 'passed') (passedBy[x.user_id] ||= new Set()).add(x.module);
+  const overrides = Object.fromEntries((await env.DB.prepare('SELECT user_id, upto FROM unlocks').all()).results.map((r) => [r.user_id, r.upto]));
   const latest = {}; // user -> module -> newest submission
   for (const x of subs.results) { const u = (latest[x.user_id] ||= {}); if (!u[x.module]) u[x.module] = x; }
 
@@ -368,7 +397,9 @@ async function adminOverview(env) {
       const sub = (latest[u.id] || {})[m.n];
       return { n: m.n, done: d, total: ls.length, sub: sub ? { id: sub.id, status: sub.review_status } : null };
     });
-    return { id: u.id, name: u.name, email: u.email, campus: u.campus, standard: u.standard, joined: u.created_at, last: lastBy[u.id] || null, answers: ansBy[u.id] || 0, modules };
+    let un = 1; const ps = passedBy[u.id] || new Set(); while (un < MODULES.length && ps.has(un)) un++;
+    un = Math.max(un, overrides[u.id] || 1);
+    return { unlocked: un, manual: overrides[u.id] || 0, id: u.id, name: u.name, email: u.email, campus: u.campus, standard: u.standard, joined: u.created_at, last: lastBy[u.id] || null, answers: ansBy[u.id] || 0, modules };
   });
 
   const reviewers = {};
@@ -494,6 +525,15 @@ async function adminReviewerNext(env, body) {
   return adminReviewerList(env);
 }
 
+async function adminUnlock(env, userId, body) {
+  const upto = parseInt(body.upto, 10);
+  if (!(upto >= 1 && upto <= MODULES.length)) return err('Choose a module from 1 to ' + MODULES.length + '.');
+  const u = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(userId).first();
+  if (!u) return err('Not found', 404);
+  await env.DB.prepare('INSERT INTO unlocks (user_id, upto) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET upto = excluded.upto').bind(userId, upto).run();
+  return json({ ok: true });
+}
+
 async function adminCsv(env) {
   const rows = await env.DB.prepare(
     `SELECT s.id, u.name, u.email, u.campus, s.module, s.is_resubmission, s.reviewer_name, s.created_at, s.review_status, s.reviewed_at, s.paste_count, s.video_link
@@ -553,6 +593,7 @@ async function handle(req, env) {
     if (path === '/api/admin/reviewers/next' && method === 'POST') return adminReviewerNext(env, body);
     if ((m = path.match(/^\/api\/admin\/reviewers\/(\d+)\/move$/)) && method === 'POST') return adminReviewerMove(env, parseInt(m[1], 10), body.dir === 'up' ? 'up' : 'down');
     if ((m = path.match(/^\/api\/admin\/reviewers\/(\d+)$/)) && method === 'POST') return adminReviewerUpdate(env, parseInt(m[1], 10), body);
+    if ((m = path.match(/^\/api\/admin\/unlock\/(\d+)$/)) && method === 'POST') return adminUnlock(env, parseInt(m[1], 10), body);
     if (path === '/api/admin/export.csv' && method === 'GET') return adminCsv(env);
     if ((m = path.match(/^\/api\/admin\/submission\/(\d+)$/)) && method === 'GET') return adminSubmission(env, parseInt(m[1], 10));
     if ((m = path.match(/^\/api\/admin\/status\/(\d+)$/)) && method === 'POST') return adminSetStatus(env, parseInt(m[1], 10), body);
