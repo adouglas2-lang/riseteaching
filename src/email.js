@@ -83,3 +83,19 @@ ${passed
 <p>${esc(reviewer.name)}<br>RISE Teacher Certification</p>`;
   return { subject, html };
 }
+
+// Reminder to a reviewer who has not yet sent an evaluation. day = 7 or 12 (days since submission); deadline is day 14.
+export function reminderEmail({ reviewer, teacher, mod, day, dueAt, reviewUrl }) {
+  const left = 14 - day;
+  const subject = day >= 12
+    ? `Reminder: evaluation for ${teacher.name} is due in ${left} days`
+    : `Reminder: you have an evaluation waiting for ${teacher.name}`;
+  const html = `<p>Hi ${esc(reviewer.name)},</p>
+<p>${day >= 12
+    ? `This is a reminder that evaluations are due <strong>14 days after the teacher submits</strong>. Your evaluation for the Module ${esc(mod.n)} video from ${esc(teacher.name)} is due on <strong>${esc(fmtDate(dueAt))}</strong>, which is ${left} days from now.`
+    : `A week ago, ${esc(teacher.name)} submitted a Module ${esc(mod.n)} (${esc(mod.title)}) video, and your evaluation has not been sent yet. Evaluations are due <strong>14 days after submission</strong>, which is <strong>${esc(fmtDate(dueAt))}</strong>.`}</p>
+<p><a href="${esc(reviewUrl)}" style="display:inline-block;padding:11px 20px;background:#2b6f8f;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold">Open the evaluation page</a></p>
+<p style="font-size:13px;color:#555">If you already sent your evaluation, thank you, and please ignore this message.</p>
+<p>Thank you so much!<br>${esc(SENDER_SIGNATURE)}</p>`;
+  return { subject, html };
+}

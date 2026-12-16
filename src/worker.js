@@ -1,7 +1,7 @@
 import QUESTIONS from '../content/questions.json';
 import RUBRICS from '../content/rubrics.json';
 import { CAMPUSES, ADMIN_EMAILS, CAMPUS_CC, LINKS } from './config.js';
-import { sendMail, loginEmail, reviewerEmail, teacherEvaluationEmail } from './email.js';
+import { sendMail, loginEmail, reviewerEmail, teacherEvaluationEmail, reminderEmail } from './email.js';
 
 const enc = new TextEncoder();
 const SESSION_DAYS = 60;
@@ -311,6 +311,35 @@ async function retryUnsent(env) {
     'SELECT id FROM submissions WHERE eval_status IS NOT NULL AND eval_sent = 0 AND eval_attempts < 30 AND eval_saved_at > ? ORDER BY id LIMIT 20'
   ).bind(Date.now() - 7 * 86400e3).all();
   for (const r of ev.results) await deliverEvaluation(env, r.id);
+  await sendReminders(env);
+}
+
+// Day-7 and day-12 reminders (deadline is 14 days after submission) for evaluations not yet sent.
+async function sendReminders(env) {
+  const DAY = 86400e3, now = Date.now();
+  const rows = await env.DB.prepare(
+    `SELECT s.id, s.module, s.created_at, s.reviewer_name, s.reviewer_email, s.review_token, s.remind7_at, s.remind12_at, u.name uname
+     FROM submissions s JOIN users u ON u.id = s.user_id
+     WHERE s.eval_sent = 0 AND s.review_status = 'pending' AND s.email_sent = 1 AND s.review_token IS NOT NULL
+       AND s.created_at <= ? AND s.created_at > ? AND (s.remind7_at IS NULL OR s.remind12_at IS NULL) ORDER BY s.id LIMIT 30`
+  ).bind(now - 7 * DAY, now - 14 * DAY).all();
+  const base = (env.SITE_URL || 'https://riseteaching.org').replace(/\/$/, '');
+  for (const s of rows.results) {
+    const age = now - s.created_at;
+    const day = age >= 12 * DAY ? 12 : 7;
+    if (day === 7 && s.remind7_at !== null) continue;
+    if (day === 12 && s.remind12_at !== null) continue;
+    const mod = MODULES.find((m) => m.n === s.module);
+    const mail = reminderEmail({
+      reviewer: { name: s.reviewer_name }, teacher: { name: s.uname }, mod: { n: s.module, title: mod ? mod.title : '' },
+      day, dueAt: s.created_at + 14 * DAY, reviewUrl: `${base}/#/review/${s.review_token}`,
+    });
+    const r = await sendMail(env, { to: s.reviewer_email, subject: mail.subject, html: mail.html });
+    if (!r.ok) { console.log('reminder failed', s.id, r.error); continue; }
+    // A day-12 reminder also settles the day-7 one, so a late-reassigned submission is never reminded twice in a row.
+    await env.DB.prepare(day === 12 ? 'UPDATE submissions SET remind7_at = COALESCE(remind7_at, ?), remind12_at = ? WHERE id = ?' : 'UPDATE submissions SET remind7_at = ? WHERE id = ?')
+      .bind(...(day === 12 ? [now, now, s.id] : [now, s.id])).run();
+  }
 }
 
 // ---------- review links (reviewers, no sign-in) ----------
@@ -509,7 +538,7 @@ async function adminReassign(env, id, body) {
     reviewUrl: s.review_token ? `${base}/#/review/${s.review_token}` : '', reassigned: s.reviewer_name,
   });
   await env.DB.prepare(
-    `UPDATE submissions SET reviewer_name = ?, reviewer_email = ?, email_subject = ?, email_html = ?, email_sent = 0, email_attempts = 0, sent_at = NULL, review_status = 'pending', reviewed_at = NULL, eval_status = NULL, eval_text = NULL, eval_subject = NULL, eval_html = NULL, eval_cc = NULL, eval_reply_to = NULL, eval_attempts = 0, eval_saved_at = NULL WHERE id = ?`
+    `UPDATE submissions SET reviewer_name = ?, reviewer_email = ?, email_subject = ?, email_html = ?, email_sent = 0, email_attempts = 0, sent_at = NULL, review_status = 'pending', reviewed_at = NULL, eval_status = NULL, eval_text = NULL, eval_subject = NULL, eval_html = NULL, eval_cc = NULL, eval_reply_to = NULL, eval_attempts = 0, eval_saved_at = NULL, remind7_at = NULL, remind12_at = NULL WHERE id = ?`
   ).bind(to.name, to.email, mail.subject, mail.html, id).run();
   const sent = await deliverSubmission(env, id);
   return json({ ok: true, reviewer: to.name, emailSent: sent });

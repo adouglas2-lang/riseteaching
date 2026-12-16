@@ -87,7 +87,9 @@ CREATE TABLE IF NOT EXISTS submissions (
   eval_sent       INTEGER NOT NULL DEFAULT 0,
   eval_attempts   INTEGER NOT NULL DEFAULT 0,
   eval_sent_at    INTEGER,
-  eval_saved_at   INTEGER
+  eval_saved_at   INTEGER,
+  remind7_at      INTEGER,                          -- when the day-7 reminder went out (0 = skipped)
+  remind12_at     INTEGER                           -- when the day-12 reminder went out (0 = skipped)
 );
 CREATE INDEX IF NOT EXISTS idx_sub_token ON submissions(review_token);
 CREATE INDEX IF NOT EXISTS idx_sub_user ON submissions(user_id, module);

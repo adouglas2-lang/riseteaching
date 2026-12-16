@@ -65,9 +65,11 @@ reflection answers, and a box to write the evaluation. Pressing Send makes the s
 From admin@riseteaching.org, Reply-To the reviewer, Cc the campus contacts (`CAMPUS_CC`) and the reviewer.
 
 To deploy:
-1. `npx wrangler d1 execute riseteaching --remote --file=migrations/003-evaluations.sql`
+1. `npx wrangler d1 execute riseteaching --remote --file=migrations/003-evaluations.sql` and then `--file=migrations/004-reminders.sql`
 2. In Gmail (adouglas2@gmail.com) add `admin@riseteaching.org` under Settings > Accounts > Send mail as
    (smtp.gmail.com, port 587, an app password), and in Cloudflare Email Routing forward admin@ to adouglas2@gmail.com.
 3. Paste the new `apps-script/Code.gs` into the Apps Script project, then Deploy > Manage deployments > edit > New version.
    Approve the new Gmail permission when asked.
 4. `npm run deploy`
+
+Reminders: the 15-minute cron emails the reviewer on day 7 and day 12 after submission if the evaluation has not been sent (deadline is day 14). Submissions made before this feature are never reminded.
