@@ -40,6 +40,17 @@ export function makeChecklist(h) {
   };
   const siteBase = (env) => (env.SITE_URL || 'https://riseteaching.org').replace(/\/$/, '');
 
+
+  // Practice tasks in this module that the teacher's mentor has not signed yet (the capstone stays closed until none are left).
+  // The principal's observation is deliberately NOT part of this: it happens after the capstone.
+  async function unsignedTasks(env, user, moduleN) {
+    const mod = MODULES.find((m) => m.n === moduleN);
+    if (!mod) return [];
+    const so = await env.DB.prepare('SELECT lesson_id FROM signoffs WHERE user_id = ?').bind(user.id).all();
+    const signed = new Set(so.results.map((r) => r.lesson_id));
+    return tasksFor(mod, user.standard).filter((l) => !signed.has(l.id)).map((l) => ({ id: l.id, title: l.title }));
+  }
+
   // ---------- who is what ----------
   async function principalCampuses(env, user) {
     if (isAdmin(user)) return [...CAMPUSES];
@@ -414,11 +425,21 @@ export function makeChecklist(h) {
   }
 
   // ---------- admin: principals ----------
+  // Each campus has exactly one principal, and each principal oversees exactly one campus.
+  // (Stored as a one-item JSON array so the column and the rest of the code stay unchanged.)
   const parseCampuses = (v) => {
-    const arr = Array.isArray(v) ? v : [];
-    const out = [...new Set(arr.map((c) => String(c)))].filter((c) => CAMPUSES.includes(c));
-    return out;
+    const arr = Array.isArray(v) ? v : (typeof v === 'string' && v ? [v] : []);
+    return [...new Set(arr.map((c) => String(c)))].filter((c) => CAMPUSES.includes(c));
   };
+  async function campusTaken(env, campus, exceptId) {
+    const rows = (await env.DB.prepare('SELECT id, name, campuses FROM principals').all()).results;
+    for (const r of rows) {
+      if (r.id === exceptId) continue;
+      let c = []; try { c = JSON.parse(r.campuses); } catch { /* ignore */ }
+      if (c.includes(campus)) return r.name;
+    }
+    return null;
+  }
   async function adminPrincipals(env) {
     const rows = (await env.DB.prepare('SELECT id, email, name, campuses, created_at FROM principals ORDER BY name COLLATE NOCASE').all()).results;
     const acct = new Set((await env.DB.prepare('SELECT email FROM users').all()).results.map((r) => r.email));
@@ -430,20 +451,24 @@ export function makeChecklist(h) {
   async function adminPrincipalAdd(env, body) {
     const email = normEmail(body.email);
     const name = clean(body.name, 80);
-    const campuses = parseCampuses(body.campuses);
+    const campuses = parseCampuses(body.campuses ?? body.campus);
     if (!email) return err('Please enter a valid email address.');
     if (name.length < 2) return err('Please enter the principal’s name.');
-    if (!campuses.length) return err('Choose at least one campus.');
+    if (campuses.length !== 1) return err('Choose the one campus this principal oversees.');
     const ex = await env.DB.prepare('SELECT id FROM principals WHERE email = ?').bind(email).first();
     if (ex) return err('That email address is already a principal. Edit it instead.');
+    const taken = await campusTaken(env, campuses[0], null);
+    if (taken) return err(`${campuses[0]} already has a principal (${taken}). Edit or remove them first.`);
     await env.DB.prepare('INSERT INTO principals (email, name, campuses, created_at) VALUES (?, ?, ?, ?)').bind(email, name, JSON.stringify(campuses), Date.now()).run();
     return adminPrincipals(env);
   }
   async function adminPrincipalUpdate(env, id, body) {
     const name = clean(body.name, 80);
-    const campuses = parseCampuses(body.campuses);
+    const campuses = parseCampuses(body.campuses ?? body.campus);
     if (name.length < 2) return err('Please enter the principal’s name.');
-    if (!campuses.length) return err('Choose at least one campus.');
+    if (campuses.length !== 1) return err('Choose the one campus this principal oversees.');
+    const taken = await campusTaken(env, campuses[0], id);
+    if (taken) return err(`${campuses[0]} already has a principal (${taken}). Edit or remove them first.`);
     const r = await env.DB.prepare('UPDATE principals SET name = ?, campuses = ? WHERE id = ?').bind(name, JSON.stringify(campuses), id).run();
     if (!(r.meta && r.meta.changes)) return err('Not found', 404);
     return adminPrincipals(env);
@@ -464,7 +489,7 @@ export function makeChecklist(h) {
   }
 
   return {
-    stateExtras, roles, setMentor, nudgeMentor, signedBlock, emailSummary, inviteFor,
+    unsignedTasks, stateExtras, roles, setMentor, nudgeMentor, signedBlock, emailSummary, inviteFor,
     mentorMentees, mentorMentee, mentorSign,
     principalOverview, principalTeacher, principalSaveObservation, principalUploadPhoto, principalGetPhoto, principalDeletePhoto,
     adminPrincipals, adminPrincipalAdd, adminPrincipalUpdate, adminPrincipalDelete,

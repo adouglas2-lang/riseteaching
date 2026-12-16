@@ -289,8 +289,9 @@ function viewLesson(id) {
 }
 
 // ---------- capstone + submit ----------
-function viewCapstone(n) {
+async function viewCapstone(n) {
   const m = mod(n);
+  if (S.user) { try { await loadState(); } catch { /* keep what we have */ } }
   if (!m) return setMain('<h1>Module not found</h1>');
   if (isLocked(m.n)) return lockedView(m.n);
   let h = `<p class="crumb"><a href="#/m/${m.n}">Module ${m.n}: ${esc(m.title)}</a></p><h1>Capstone Demonstration</h1><div class="prose">${m.capstoneHtml || ''}</div>`;
@@ -309,6 +310,10 @@ function submitInner(m) {
     const p = prior[0];
     h += `<div class="notice ok">You submitted this module on ${new Date(p.at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}. Your reviewer is <strong>${esc(p.reviewer)}</strong>. Status: <strong>${p.status === 'passed' ? 'Passed' : p.status === 'revise' ? 'Needs revision' : 'Waiting for review'}</strong>. If you submit again, it counts as a resubmission and goes to the same reviewer.</div>`;
   }
+  const open = CK.tasksOf(m).filter((l) => !S.signoffs.has(l.id));
+  if (open.length) {
+    h += `<div class="notice"><strong>Your mentor teacher still needs to sign off ${open.length} practice task${open.length > 1 ? 's' : ''} before you can submit this capstone:</strong> ${open.map((l) => `<a href="#/l/${l.id}">${esc(l.id)} ${esc(l.title)}</a>`).join(', ')}. ${S.mentor ? 'Use “Remind my mentor” on your <a href="#/checklist">checklist</a> if they need a nudge.' : 'Start by <a href="#/checklist">adding your mentor teacher</a>.'} Your principal’s observation is not needed to submit.</div>`;
+  }
   if (lessons.length) {
     h += `<h3>Your reflection answers</h3><table><thead><tr><th>Lesson</th><th>Answered</th></tr></thead><tbody>`;
     for (const l of lessons) {
@@ -326,7 +331,7 @@ function submitInner(m) {
   <label for="change">If you taught this lesson again, what would you change?</label><textarea id="change" required></textarea>
   <label for="fb">What feedback would you like from your reviewer?</label><textarea id="fb" required></textarea>
   <p id="subErr" class="err" role="alert" hidden></p>
-  <p style="margin-top:20px"><button class="btn" id="subBtn" type="submit"${missing.length ? ' disabled' : ''}>${prior.length ? 'Resubmit to my reviewer' : 'Send to my reviewer'}</button></p></form>`;
+  <p style="margin-top:20px"><button class="btn" id="subBtn" type="submit"${missing.length || open.length ? ' disabled' : ''}>${prior.length ? 'Resubmit to my reviewer' : 'Send to my reviewer'}</button></p></form>`;
   return h;
 }
 function wireSubmit(m) {

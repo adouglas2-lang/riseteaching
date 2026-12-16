@@ -292,6 +292,12 @@ async function submit(env, user, body) {
   const req = requiredFor(moduleN, user.standard);
   if (!req) return err('Unknown module.', 404);
   { const lk = await lockedResponse(env, user, moduleN); if (lk) return lk; }
+  {
+    const open = await CL.unsignedTasks(env, user, moduleN);
+    if (open.length) {
+      return err(`Your mentor teacher still needs to sign off ${open.length} practice task${open.length > 1 ? 's' : ''} in this module before you can submit the capstone: ${open.map((l) => l.id).join(', ')}.`, 409, { unsigned: open });
+    }
+  }
 
   const video = clean(body.videoLink, 600);
   const wentWell = clean(body.wentWell, 5000);

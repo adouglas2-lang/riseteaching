@@ -45,7 +45,12 @@ r = await admin.call('POST', '/api/admin/principals', { email: pEmail, name: 'Pr
 ok(r.s === 200 && r.d.principals.some((p) => p.email === pEmail), 'admin adds a principal for Bihar');
 r = await admin.call('POST', '/api/admin/principals', { email: pEmail, name: 'Dup', campuses: ['Bihar'] }); ok(r.s === 400, 'duplicate principal rejected');
 r = await admin.call('POST', '/api/admin/principals', { email: 'x@example.com', name: 'Bad', campuses: ['Mars'] }); ok(r.s === 400, 'unknown campus rejected');
+r = await admin.call('POST', '/api/admin/principals', { email: `two-${stamp}@example.com`, name: 'Two Campuses', campuses: ['Other', 'Tamil Nadu'] }); ok(r.s === 400, 'a principal cannot oversee two campuses');
+r = await admin.call('POST', '/api/admin/principals', { email: `second-${stamp}@example.com`, name: 'Second Bihar', campuses: ['Bihar'] }); ok(r.s === 400 && /already has a principal/.test(r.d.error || r.d.message || ''), 'a campus cannot have two principals');
 r = await admin.call('POST', '/api/admin/principals', { email: qEmail, name: 'Principal TN', campuses: ['Tamil Nadu'] }); ok(r.s === 200, 'admin adds a principal for Tamil Nadu');
+{ const tn = r.d.principals.find((p) => p.email === qEmail);
+  const e2 = await admin.call('POST', '/api/admin/principals/' + tn.id, { name: 'Principal TN', campuses: ['Bihar'] }); ok(e2.s === 400, 'editing a principal onto a taken campus is refused');
+  const e3 = await admin.call('POST', '/api/admin/principals/' + tn.id, { name: 'Principal TN', campuses: ['Tamil Nadu'] }); ok(e3.s === 200, 'a principal can be saved on their own campus'); }
 
 // ---- teacher names a mentor ----
 r = await T.call('PUT', '/api/mentor', { email: 'nonsense' }); ok(r.s === 400, 'bad mentor email rejected');
@@ -137,6 +142,16 @@ r = await admin.call('GET', '/api/principal/overview'); ok(r.s === 200 && r.d.ca
 // ---- the reviewer email carries the checklist ----
 const ids = Q.modules.find((m) => m.n === 1).lessons.filter((l) => !l.req || 5 >= l.req).flatMap((l) => l.questions.map((_, i) => `${l.id}-${i + 1}`));
 for (const id of ids) await T.call('PUT', '/api/answers/' + id, { text: /^1\.2-(4|6|8|10|12|14|16|18)$/.test(id) ? '3' : 'My own answer.' });
+const SUB = { module: 1, videoLink: 'https://drive.google.com/file/d/abc/view', wentWell: 'a', wouldChange: 'b', feedbackRequest: 'c' };
+for (const l of ['1.1', '1.2', '1.3', '1.4']) { await M.call('PUT', '/api/mentor/signoff/' + tid + '/' + l, { signed: false }); }
+await M.call('PUT', '/api/mentor/signoff/' + tid + '/1.1', { signed: true });
+await M.call('PUT', '/api/mentor/signoff/' + tid + '/1.2', { signed: true });
+r = await T.call('POST', '/api/submit', SUB);
+ok(r.s === 409 && r.d.unsigned.map((x) => x.id).join() === '1.3,1.4', 'capstone is refused while practice tasks 1.3 and 1.4 are unsigned');
+await M.call('PUT', '/api/mentor/signoff/' + tid + '/1.3', { signed: true });
+r = await T.call('POST', '/api/submit', SUB); ok(r.s === 409 && r.d.unsigned.length === 1, 'still refused with one task unsigned');
+await M.call('PUT', '/api/mentor/signoff/' + tid + '/1.4', { signed: true });
+// (no principal observation exists yet: it must not be required)
 r = await T.call('POST', '/api/submit', { module: 1, videoLink: 'https://drive.google.com/file/d/abc/view', wentWell: 'a', wouldChange: 'b', feedbackRequest: 'c' });
 ok(r.s === 200, 'teacher submits module 1');
 r = await admin.call('POST', '/api/admin/status/' + r.d.id, { status: 'passed' });

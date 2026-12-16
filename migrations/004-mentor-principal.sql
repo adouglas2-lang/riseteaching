@@ -4,6 +4,7 @@
 -- NOTE for the live riseteaching database: mentor_invited_at and mentor_nudged_at were ALREADY added on
 -- Dec 15 2026, so those two ALTER lines are left out below (SQLite errors if a column already exists).
 -- Everything else in this file still needs to be run.
+-- UPDATE: the whole migration was applied to the live database on Dec 15 2026.
 
 -- Which mentor teacher a teacher named, and what kind of account this is.
 ALTER TABLE users ADD COLUMN mentor_email TEXT;
@@ -35,12 +36,12 @@ CREATE TABLE IF NOT EXISTS signoff_log (
   at             INTEGER NOT NULL
 );
 
--- Principals are added by the administrator (email + the campuses they oversee).
+-- Principals are added by the administrator: one campus each, one principal per campus (enforced by the app).
 CREATE TABLE IF NOT EXISTS principals (
   id        INTEGER PRIMARY KEY AUTOINCREMENT,
   email     TEXT NOT NULL UNIQUE,
   name      TEXT NOT NULL,
-  campuses  TEXT NOT NULL,                                 -- JSON array, e.g. ["Bihar","Other"]
+  campuses  TEXT NOT NULL,                                 -- JSON array holding exactly one campus, e.g. ["Bihar"]
   created_at INTEGER NOT NULL
 );
 

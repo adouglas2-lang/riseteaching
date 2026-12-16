@@ -396,15 +396,15 @@ ${locked ? `<div class="notice ok"><strong>✓ Signed off</strong> by ${esc(o.ob
   async function loadPrincipals(box, edit) {
     let d; try { d = await api('/admin/principals'); } catch (ex) { box.innerHTML = `<p class="err">${esc(ex.message)}</p>`; return; }
     const e = edit ? d.principals.find((p) => p.id === edit) : null;
-    let h = `<p class="small">Principals see the teachers on their campuses, their mentors’ sign-offs and capstone results, and log classroom observations. They do <b>not</b> see reflection answers. A principal signs in at riseteaching.org with the email address below; the first time, they just request a code.</p>`;
+    let h = `<p class="small">Each campus has one principal. A principal sees the teachers on their campus, their mentors’ sign-offs and capstone results, and log classroom observations. They do <b>not</b> see reflection answers. A principal signs in at riseteaching.org with the email address below; the first time, they just request a code.</p>`;
     if (!d.principals.length) h += '<p>No principals have been added yet.</p>';
     else {
-      h += '<div style="overflow:auto"><table><thead><tr><th>Principal</th><th>Campuses</th><th>Signed in</th><th></th></tr></thead><tbody>';
+      h += '<div style="overflow:auto"><table><thead><tr><th>Principal</th><th>Campus</th><th>Signed in</th><th></th></tr></thead><tbody>';
       for (const p of d.principals) h += `<tr><td><strong>${esc(p.name)}</strong><br><span class="small">${esc(p.email)}</span></td><td>${p.campuses.map(esc).join(', ')}</td><td>${p.signedIn ? '<span class="pill ok">yes</span>' : '<span class="small">not yet</span>'}</td><td><button class="link-btn" data-pedit="${p.id}">Edit</button> · <button class="link-btn" data-pdel="${p.id}" data-name="${esc(p.name)}">Remove</button></td></tr>`;
       h += '</tbody></table></div>';
     }
     h += `<h3>${e ? 'Edit principal' : 'Add a principal'}</h3><form id="prForm"><div class="filters"><input name="name" placeholder="Name" required maxlength="80" value="${esc(e ? e.name : '')}"><input name="email" type="email" placeholder="Email address" required value="${esc(e ? e.email : '')}"${e ? ' disabled' : ''}></div>
-<p style="margin:6px 0"><strong>Campuses they oversee:</strong> ${d.campuses.map((c) => `<label style="display:inline-flex;gap:6px;margin:0 14px 0 0;font-weight:400"><input type="checkbox" name="campus" value="${esc(c)}"${e && e.campuses.includes(c) ? ' checked' : ''}> ${esc(c)}</label>`).join('')}</p>
+<p style="margin:6px 0"><strong>Campus they oversee</strong> (one per principal, one principal per campus):</p><p style="margin:6px 0">${d.campuses.map((c) => { const o = d.principals.find((p) => p.campuses.includes(c) && (!e || p.id !== e.id)); return `<label style="display:inline-flex;gap:6px;margin:0 14px 0 0;font-weight:400"><input type="radio" name="campus" value="${esc(c)}"${e && e.campuses.includes(c) ? ' checked' : ''}${o ? ' disabled' : ''}> ${esc(c)}${o ? ` <span class="small">(${esc(o.name)})</span>` : ''}</label>`; }).join('')}</p>
 <p class="row"><button class="tab on" type="submit">${e ? 'Save changes' : 'Add principal'}</button>${e ? '<button class="tab" type="button" id="prCancel">Cancel</button>' : ''}</p><p id="prErr" class="err"></p></form>`;
     box.innerHTML = h;
     box.querySelectorAll('[data-pedit]').forEach((b) => b.onclick = () => loadPrincipals(box, +b.dataset.pedit));
@@ -412,7 +412,7 @@ ${locked ? `<div class="notice ok"><strong>✓ Signed off</strong> by ${esc(o.ob
     const c = $('#prCancel'); if (c) c.onclick = () => loadPrincipals(box);
     $('#prForm').onsubmit = async (ev) => {
       ev.preventDefault(); const f = ev.target;
-      const campuses = [...f.querySelectorAll('input[name=campus]:checked')].map((i) => i.value);
+      const campuses = [...f.querySelectorAll('input[name=campus]:checked')].map((i) => i.value).slice(0, 1);
       try {
         if (e) await api('/admin/principals/' + e.id, { method: 'POST', body: { name: f.name.value, campuses } });
         else await api('/admin/principals', { method: 'POST', body: { name: f.name.value, email: f.email.value, campuses } });

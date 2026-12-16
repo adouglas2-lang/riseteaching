@@ -138,12 +138,12 @@ CREATE TABLE IF NOT EXISTS signoff_log (
   at             INTEGER NOT NULL
 );
 
--- Principals are added by the administrator (email + the campuses they oversee).
+-- Principals are added by the administrator: one campus each, one principal per campus (enforced by the app).
 CREATE TABLE IF NOT EXISTS principals (
   id        INTEGER PRIMARY KEY AUTOINCREMENT,
   email     TEXT NOT NULL UNIQUE,
   name      TEXT NOT NULL,
-  campuses  TEXT NOT NULL,                                 -- JSON array, e.g. ["Bihar","Other"]
+  campuses  TEXT NOT NULL,                                 -- JSON array holding exactly one campus, e.g. ["Bihar"]
   created_at INTEGER NOT NULL
 );
 
