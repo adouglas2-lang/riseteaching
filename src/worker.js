@@ -1,7 +1,10 @@
 import QUESTIONS from '../content/questions.json';
-import { CAMPUSES, ADMIN_EMAILS } from './config.js';
+import { CAMPUSES, ADMIN_EMAILS, CAMPUS_CC, LANGUAGES } from './config.js';
 import { sendMail, loginEmail, reviewerEmail } from './email.js';
 import { makeChecklist } from './checklist.js';
+import { judge, RUBRICS } from './rubrics.js';
+import { outcomeEmail } from './outcome.js';
+import { evalPageHtml } from './evalpage.js';
 
 const enc = new TextEncoder();
 const SESSION_DAYS = 60;
@@ -121,7 +124,7 @@ async function getUser(req, env) {
     ).bind(h, Date.now()).first()) || null
   );
 }
-const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, campus: u.campus, standard: u.standard, kind: u.kind || 'teacher', admin: ADMIN_EMAILS.includes(u.email) });
+const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, campus: u.campus, standard: u.standard, language: u.language || null, kind: u.kind || 'teacher', admin: ADMIN_EMAILS.includes(u.email) });
 
 // ---------- auth ----------
 async function authStart(env, body) {
@@ -151,6 +154,7 @@ async function authCode(req, env, body) {
     const name = clean(body.name, 80) || (invite && invite.name) || '';
     const campus = clean(body.campus, 40);
     const standard = parseInt(body.standard, 10);
+    const language = clean(body.language, 20);
     if (name.length < 2) return err('Please enter your name.');
     if (invite && !campus && !body.standard) {
       // Someone the administrator or a teacher invited (a principal or a mentor teacher): name only.
@@ -158,7 +162,8 @@ async function authCode(req, env, body) {
     } else {
       if (!CAMPUSES.includes(campus)) return err('Please choose your campus.');
       if (!(standard >= 1 && standard <= 12)) return err('Please choose the highest standard you teach.');
-      signup = { name, campus, standard };
+      if (!LANGUAGES.includes(language)) return err('Please choose the language you teach your classes in.');
+      signup = { name, campus, standard, language };
     }
   }
   const code = sixDigits();
@@ -197,8 +202,8 @@ async function authVerify(req, env, body) {
       await env.DB.prepare('INSERT INTO users (email, name, campus, standard, created_at, kind) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(email, s.name, s.campus, s.standard, Date.now(), s.kind).run();
     } else {
-      await env.DB.prepare('INSERT INTO users (email, name, campus, standard, created_at) VALUES (?, ?, ?, ?, ?)')
-        .bind(email, s.name, s.campus, s.standard, Date.now()).run();
+      await env.DB.prepare('INSERT INTO users (email, name, campus, standard, created_at, language) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(email, s.name, s.campus, s.standard, Date.now(), s.language || null).run();
     }
     user = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
   }
@@ -284,24 +289,38 @@ async function updateProfile(env, user, body) {
   if (name.length < 2) return err('Please enter your name.');
   if (!CAMPUSES.includes(campus)) return err('Please choose your campus.');
   if (!(standard >= 1 && standard <= 12)) return err('Please choose a standard from 1 to 12.');
-  await env.DB.prepare('UPDATE users SET name = ?, campus = ?, standard = ? WHERE id = ?').bind(name, campus, standard, user.id).run();
+  let language = user.language || null;
+  if (body.language !== undefined && body.language !== '') {
+    language = clean(body.language, 20);
+    if (!LANGUAGES.includes(language)) return err('Please choose the language you teach your classes in.');
+  }
+  await env.DB.prepare('UPDATE users SET name = ?, campus = ?, standard = ?, language = ? WHERE id = ?').bind(name, campus, standard, language, user.id).run();
   let kind = user.kind || 'teacher';
   if (body.enroll === true && kind !== 'teacher') { // a mentor or principal who also takes the course
     kind = 'teacher';
     await env.DB.prepare("UPDATE users SET kind = 'teacher' WHERE id = ?").bind(user.id).run();
   }
-  return json({ user: publicUser({ ...user, name, campus, standard, kind }) });
+  return json({ user: publicUser({ ...user, name, campus, standard, language, kind }) });
 }
 
 // ---------- submissions ----------
-const getReviewers = async (env) => (await env.DB.prepare('SELECT id, name, email, active, position FROM reviewers ORDER BY position, id').all()).results;
+const getReviewers = async (env) => (await env.DB.prepare('SELECT id, name, email, active, position, languages FROM reviewers ORDER BY position, id').all()).results;
+const speaks = (r, lang) => String(r.languages || 'English').split(',').map((x) => x.trim().toLowerCase()).includes(String(lang || 'English').toLowerCase());
+const LOAD_DAYS = 60;
 // First active reviewer at or after the pointer, wrapping around.
 function activeFrom(list, ptr, skip) {
   const idx = Math.max(list.findIndex((r) => r.id === ptr), 0);
   for (let k = skip ? 1 : 0; k <= list.length; k++) { const r = list[(idx + k) % list.length]; if (r && r.active) return r; }
   return null;
 }
-async function pickReviewer(env, userId, moduleN) {
+// Who evaluates a new submission.
+//  - A resubmission goes back to the same reviewer.
+//  - Hindi goes to the reviewers who speak Hindi, whichever has the lightest recent load.
+//  - English goes to the reviewer with the lightest recent load among those who speak it (so a
+//    reviewer who also gets Hindi videos is given fewer English ones). Ties go to whoever is next in rotation.
+//  - Any other language (Tamil, Other) goes to whoever is next in rotation.
+//  - "Make next" in the admin page is honoured once for the next submission it fits.
+async function pickReviewer(env, userId, moduleN, language) {
   const prev = await env.DB.prepare('SELECT reviewer_email, created_at FROM submissions WHERE user_id = ? AND module = ? ORDER BY id DESC LIMIT 1').bind(userId, moduleN).first();
   const list = await getReviewers(env);
   if (!list.some((r) => r.active)) throw new Error('No active reviewers are configured.');
@@ -309,14 +328,36 @@ async function pickReviewer(env, userId, moduleN) {
     const same = list.find((r) => r.active && r.email.toLowerCase() === prev.reviewer_email.toLowerCase());
     if (same) return { reviewer: same, isRe: true, prevAt: prev.created_at };
   }
+  const lang = language || 'English';
   await env.DB.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('next_id', ?)").bind(list[0].id).run();
   for (let attempt = 0; attempt < 6; attempt++) {
     const cur = await getReviewers(env);
     const ptr = (await env.DB.prepare("SELECT value FROM meta WHERE key = 'next_id'").first()).value;
-    const chosen = activeFrom(cur, ptr, false);
+    const force = await env.DB.prepare("SELECT value FROM meta WHERE key = 'force_next'").first();
+    const active = cur.filter((r) => r.active);
+    let pool = lang === 'English' || lang === 'Hindi' ? active.filter((r) => speaks(r, lang)) : active;
+    if (!pool.length) pool = active;
+    const rot = activeFrom(cur, ptr, false);
+    let chosen;
+    if (force && force.value === '1' && pool.some((r) => r.id === rot.id)) {
+      chosen = rot;
+    } else if (lang === 'English' || lang === 'Hindi') {
+      const load = Object.fromEntries((await env.DB.prepare('SELECT lower(reviewer_email) e, COUNT(*) n FROM submissions WHERE is_resubmission = 0 AND created_at > ? GROUP BY 1').bind(Date.now() - LOAD_DAYS * 86400e3).all()).results.map((r) => [r.e, r.n]));
+      const L = (r) => load[r.email.toLowerCase()] || 0;
+      const low = Math.min(...pool.map(L));
+      const tied = new Set(pool.filter((r) => L(r) === low).map((r) => r.id));
+      const start = Math.max(cur.findIndex((r) => r.id === rot.id), 0);
+      chosen = null;
+      for (let k = 0; k < cur.length && !chosen; k++) { const r = cur[(start + k) % cur.length]; if (tied.has(r.id)) chosen = r; }
+    } else {
+      chosen = rot;
+    }
     const nxt = activeFrom(cur, chosen.id, true);
     const won = await env.DB.prepare("UPDATE meta SET value = ? WHERE key = 'next_id' AND value = ? RETURNING value").bind(nxt.id, ptr).first();
-    if (won) return { reviewer: chosen, isRe: !!prev, prevAt: prev ? prev.created_at : null };
+    if (won) {
+      if (force && force.value === '1' && chosen.id === rot.id) await env.DB.prepare("DELETE FROM meta WHERE key = 'force_next'").run();
+      return { reviewer: chosen, isRe: !!prev, prevAt: prev ? prev.created_at : null };
+    }
   }
   throw new Error('Could not assign a reviewer. Please try again.');
 }
@@ -367,7 +408,7 @@ async function submit(env, user, body) {
   }
   const pasteCount = lessons.reduce((n, l) => n + l.items.filter((i) => i.pastes > 0).length, 0);
 
-  const { reviewer, isRe, prevAt } = await pickReviewer(env, user.id, moduleN);
+  const { reviewer, isRe, prevAt } = await pickReviewer(env, user.id, moduleN, user.language);
   const token = randHex(16);
   const base = (env.SITE_URL || 'https://riseteaching.org').replace(/\/$/, '');
   let summary = {};
@@ -379,9 +420,9 @@ async function submit(env, user, body) {
   });
   const now = Date.now();
   const ins = await env.DB.prepare(
-    `INSERT INTO submissions (user_id, module, video_link, went_well, would_change, feedback_req, is_resubmission, reviewer_name, reviewer_email, paste_count, snapshot_json, email_subject, email_html, created_at, review_token)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
-  ).bind(user.id, moduleN, video, wentWell, wouldChange, feedbackReq, isRe ? 1 : 0, reviewer.name, reviewer.email, pasteCount, JSON.stringify(lessons), mail.subject, mail.html, now, token).first();
+    `INSERT INTO submissions (user_id, module, video_link, went_well, would_change, feedback_req, is_resubmission, reviewer_name, reviewer_email, paste_count, snapshot_json, email_subject, email_html, created_at, review_token, language)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
+  ).bind(user.id, moduleN, video, wentWell, wouldChange, feedbackReq, isRe ? 1 : 0, reviewer.name, reviewer.email, pasteCount, JSON.stringify(lessons), mail.subject, mail.html, now, token, user.language || 'English').first();
 
   const sent = await deliverSubmission(env, ins.id);
   return json({ ok: true, id: ins.id, reviewer: reviewer.name, resubmission: isRe, emailSent: sent, pasteCount });
@@ -408,7 +449,7 @@ async function retryUnsent(env) {
 }
 
 // ---------- review links (reviewers, no sign-in) ----------
-const STATUSES = { pending: 'Pending', passed: 'Passed', revise: 'Needs revision' };
+const STATUSES = { pending: 'Pending', passed: 'Passed', revise: 'Did not pass', ai: 'AI used' };
 const htmlEsc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const page = (body, status = 200) => new Response(
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>RISE review</title><style>body{font-family:Georgia,serif;max-width:520px;margin:48px auto;padding:0 18px;color:#222;line-height:1.5}button{font:inherit;padding:9px 16px;border:0;border-radius:6px;color:#fff;cursor:pointer;margin:6px 8px 0 0}.p{background:#2f7d46}.r{background:#b46a00}.u{background:#777}.box{background:#f6f3ea;padding:12px 16px;border-radius:8px}</style></head><body>${body}</body></html>`,
@@ -421,12 +462,13 @@ async function reviewLink(env, token, method, url) {
     'SELECT s.id, s.module, s.review_status, s.reviewer_name, u.name FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.review_token = ?'
   ).bind(token).first();
   if (!s) return page('<h1>Link not found</h1><p>This review link is not valid.</p>', 404);
+  if (method === 'GET' && !url.searchParams.get('s')) return evalPage(env, token);
   let note = '';
   if (method === 'POST') {
     const want = url.searchParams.get('s');
     if (!STATUSES[want]) return page('<h1>Unknown choice</h1>', 400);
-    await env.DB.prepare('UPDATE submissions SET review_status = ?, reviewed_at = ? WHERE id = ?')
-      .bind(want, want === 'pending' ? null : Date.now(), s.id).run();
+    await env.DB.prepare('UPDATE submissions SET review_status = ?, reviewed_at = ?, outcome_at = CASE WHEN ? = 1 THEN NULL ELSE outcome_at END WHERE id = ?')
+      .bind(want, want === 'pending' ? null : Date.now(), want === 'pending' ? 1 : 0, s.id).run();
     s.review_status = want;
     note = `<p class="box"><strong>Saved.</strong> Marked as <strong>${htmlEsc(STATUSES[want])}</strong>. You can close this page.</p>`;
   }
@@ -441,14 +483,73 @@ ${!note && STATUSES[pre] && pre !== s.review_status ? `<p>Mark this submission a
 <p style="font-size:.85rem;color:#666">This only updates the RISE site's tracker. It does not email the teacher.</p>`);
 }
 
+
+// ---------- the evaluator's page: video, rubric, comments, result email ----------
+async function loadForEval(env, token) {
+  if (!/^[a-f0-9]{32}$/.test(token)) return null;
+  const s = await env.DB.prepare(
+    `SELECT s.*, u.name uname, u.email uemail, u.campus, u.standard, u.language ulang FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.review_token = ?`
+  ).bind(token).first();
+  return s || null;
+}
+async function evalPage(env, token) {
+  const s = await loadForEval(env, token);
+  if (!s) return page('<h1>Link not found</h1>', 404);
+  const mod = (await effectiveModules(env)).find((m) => m.n === s.module);
+  let lessons = [], saved = {};
+  try { lessons = JSON.parse(s.snapshot_json); } catch { /* ignore */ }
+  try { saved = JSON.parse(s.eval_json || '{}'); } catch { /* ignore */ }
+  return new Response(evalPageHtml({ s, lessons, mod: mod || { n: s.module, title: '' }, rubric: RUBRICS[s.module], siteUrl: env.SITE_URL, saved }), {
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' },
+  });
+}
+
+async function evalAction(env, token, body) {
+  const s = await loadForEval(env, token);
+  if (!s) return err('Link not found', 404);
+  if (s.outcome_at && s.review_status !== 'pending') return err('A result has already been sent for this submission.', 409);
+  const outcome = String(body.outcome || '');
+  if (!['passed', 'revise', 'ai'].includes(outcome)) return err('Choose Passed, Did not pass, or AI.');
+  const R = RUBRICS[s.module];
+  const checks = {};
+  for (const x of [...R.req, ...R.opt]) checks[x.id] = !!(body.checks && body.checks[x.id]);
+  const j = judge(s.module, checks);
+  if (outcome === 'passed' && !j.pass) return err('A teacher can only pass when every required item and the needed optional items are ticked.');
+  if (outcome === 'revise' && j.pass) return err('Every rubric item is satisfied, so this teacher passes. Untick what you did not see, or choose Passed.');
+  const comment = clean(body.comment, 5000);
+  const mod = (await effectiveModules(env)).find((m) => m.n === s.module);
+  const evaluator = { name: s.reviewer_name, email: s.reviewer_email };
+  const mail = outcomeEmail({ outcome, teacher: { name: s.uname }, mod: { ...mod, n: s.module }, checks, comment, evaluator, siteUrl: env.SITE_URL });
+  const cc = [...new Set([evaluator.email, ...(CAMPUS_CC[s.campus] || [])].map((e) => e.toLowerCase()))].filter((e) => e !== s.uemail.toLowerCase());
+  if (!body.send) return json({ subject: mail.subject, html: mail.html, to: s.uemail, cc, replyTo: evaluator.email });
+
+  const r = await sendMail(env, { to: s.uemail, subject: mail.subject, html: mail.html, cc, replyTo: evaluator.email });
+  if (!r.ok) return err('The email could not be sent just now, so nothing was recorded. Please try again in a few minutes.', 502);
+  if ((r.v || 1) < 2) { // an older mail relay ignores cc, so send the copies separately
+    for (const c of cc) await sendMail(env, { to: c, subject: `Copy: ${mail.subject} (${s.uname})`, html: mail.html });
+  }
+  const now = Date.now();
+  await env.DB.prepare('UPDATE submissions SET review_status = ?, reviewed_at = ?, eval_json = ?, eval_comment = ?, outcome_at = ? WHERE id = ?')
+    .bind(outcome, now, JSON.stringify(checks), comment, now, s.id).run();
+  if (outcome === 'ai') { // clear the module's reflection answers so the teacher writes them again (the submitted copy is kept)
+    const stmts = [];
+    for (const l of mod.lessons) {
+      stmts.push(env.DB.prepare("DELETE FROM answers WHERE user_id = ? AND qid LIKE ? ESCAPE '\\'").bind(s.user_id, l.id.replace(/[%_\\]/g, '\\$&') + '-%'));
+      stmts.push(env.DB.prepare("DELETE FROM paste_events WHERE user_id = ? AND qid LIKE ? ESCAPE '\\'").bind(s.user_id, l.id.replace(/[%_\\]/g, '\\$&') + '-%'));
+    }
+    if (stmts.length) await env.DB.batch(stmts);
+  }
+  return json({ ok: true });
+}
+
 // ---------- admin ----------
 async function adminOverview(env) {
   const [subs, users, prog, ansAgg] = await Promise.all([
     env.DB.prepare(
-      `SELECT s.id, s.user_id, s.module, s.reviewer_name, s.is_resubmission, s.paste_count, s.email_sent, s.email_attempts, s.created_at, s.review_status, s.reviewed_at, u.name, u.email, u.campus
+      `SELECT s.id, s.user_id, s.module, s.reviewer_name, s.is_resubmission, s.paste_count, s.email_sent, s.email_attempts, s.created_at, s.review_status, s.reviewed_at, s.language, u.name, u.email, u.campus
        FROM submissions s JOIN users u ON u.id = s.user_id ORDER BY s.id DESC LIMIT 1000`
     ).all(),
-    env.DB.prepare("SELECT id, name, email, campus, standard, created_at, mentor_email FROM users WHERE COALESCE(kind, 'teacher') = 'teacher' ORDER BY name COLLATE NOCASE").all(),
+    env.DB.prepare("SELECT id, name, email, campus, standard, created_at, mentor_email, language FROM users WHERE COALESCE(kind, 'teacher') = 'teacher' ORDER BY name COLLATE NOCASE").all(),
     env.DB.prepare('SELECT user_id, lesson_id, done_at FROM progress').all(),
     env.DB.prepare('SELECT user_id, COUNT(*) n, MAX(updated_at) last FROM answers WHERE length(trim(text)) > 0 GROUP BY user_id').all(),
   ]);
@@ -471,12 +572,12 @@ async function adminOverview(env) {
     });
     let un = 1; const ps = passedBy[u.id] || new Set(); while (un < MODULES.length && ps.has(un)) un++;
     un = Math.max(un, overrides[u.id] || 1);
-    return { mentor: u.mentor_email || null, unlocked: un, manual: overrides[u.id] || 0, id: u.id, name: u.name, email: u.email, campus: u.campus, standard: u.standard, joined: u.created_at, last: lastBy[u.id] || null, answers: ansBy[u.id] || 0, modules };
+    return { mentor: u.mentor_email || null, unlocked: un, manual: overrides[u.id] || 0, id: u.id, name: u.name, email: u.email, campus: u.campus, language: u.language || null, standard: u.standard, joined: u.created_at, last: lastBy[u.id] || null, answers: ansBy[u.id] || 0, modules };
   });
 
   const reviewers = {};
   for (const x of subs.results) {
-    const r = (reviewers[x.reviewer_name] ||= { name: x.reviewer_name, pending: 0, passed: 0, revise: 0, total: 0 });
+    const r = (reviewers[x.reviewer_name] ||= { name: x.reviewer_name, pending: 0, passed: 0, revise: 0, ai: 0, total: 0 });
     r[x.review_status] = (r[x.review_status] || 0) + 1; r.total++;
   }
   const modNames = (await effectiveModules(env)).map((m) => ({ n: m.n, title: m.title }));
@@ -500,8 +601,8 @@ async function adminSubmission(env, id) {
 async function adminSetStatus(env, id, body) {
   const st = String(body.status || '');
   if (!STATUSES[st]) return err('Unknown status.');
-  const r = await env.DB.prepare('UPDATE submissions SET review_status = ?, reviewed_at = ? WHERE id = ?')
-    .bind(st, st === 'pending' ? null : Date.now(), id).run();
+  const r = await env.DB.prepare('UPDATE submissions SET review_status = ?, reviewed_at = ?, outcome_at = CASE WHEN ? = 1 THEN NULL ELSE outcome_at END WHERE id = ?')
+    .bind(st, st === 'pending' ? null : Date.now(), st === 'pending' ? 1 : 0, id).run();
   return r.meta && r.meta.changes ? json({ ok: true }) : err('Not found', 404);
 }
 
@@ -526,24 +627,28 @@ async function adminReassign(env, id, body) {
     reassigned: s.reviewer_name,
   });
   await env.DB.prepare(
-    `UPDATE submissions SET reviewer_name = ?, reviewer_email = ?, email_subject = ?, email_html = ?, email_sent = 0, email_attempts = 0, sent_at = NULL, review_status = 'pending', reviewed_at = NULL WHERE id = ?`
+    `UPDATE submissions SET reviewer_name = ?, reviewer_email = ?, email_subject = ?, email_html = ?, email_sent = 0, email_attempts = 0, sent_at = NULL, review_status = 'pending', reviewed_at = NULL, outcome_at = NULL WHERE id = ?`
   ).bind(to.name, to.email, mail.subject, mail.html, id).run();
   const sent = await deliverSubmission(env, id);
   return json({ ok: true, reviewer: to.name, emailSent: sent });
 }
 
 async function adminReviewerList(env) {
-  const [list, ptr, counts] = await Promise.all([
+  const [list, ptr, counts, recent] = await Promise.all([
     getReviewers(env),
     env.DB.prepare("SELECT value FROM meta WHERE key = 'next_id'").first(),
     env.DB.prepare("SELECT lower(reviewer_email) e, review_status st, COUNT(*) n FROM submissions GROUP BY 1, 2").all(),
+    env.DB.prepare("SELECT lower(reviewer_email) e, COALESCE(language, 'English') lang, COUNT(*) n FROM submissions WHERE is_resubmission = 0 AND created_at > ? GROUP BY 1, 2").bind(Date.now() - LOAD_DAYS * 86400e3).all(),
   ]);
   const by = {};
-  for (const c of counts.results) { const o = (by[c.e] ||= { pending: 0, passed: 0, revise: 0, total: 0 }); o[c.st] = (o[c.st] || 0) + c.n; o.total += c.n; }
+  for (const c of counts.results) { const o = (by[c.e] ||= { pending: 0, passed: 0, revise: 0, ai: 0, total: 0 }); o[c.st] = (o[c.st] || 0) + c.n; o.total += c.n; }
+  const rec = {};
+  for (const c of recent.results) { const o = (rec[c.e] ||= { hindi: 0, english: 0, other: 0 }); o[c.lang === 'Hindi' ? 'hindi' : c.lang === 'English' ? 'english' : 'other'] += c.n; }
   const next = activeFrom(list, ptr ? ptr.value : 0, false);
   return json({
     nextId: next ? next.id : null,
-    reviewers: list.map((r, i) => ({ id: r.id, name: r.name, email: r.email, active: !!r.active, position: i + 1, ...(by[r.email.toLowerCase()] || { pending: 0, passed: 0, revise: 0, total: 0 }) })),
+    loadDays: LOAD_DAYS,
+    reviewers: list.map((r, i) => ({ id: r.id, name: r.name, email: r.email, active: !!r.active, position: i + 1, languages: r.languages || 'English', recent: rec[r.email.toLowerCase()] || { hindi: 0, english: 0, other: 0 }, ...(by[r.email.toLowerCase()] || { pending: 0, passed: 0, revise: 0, ai: 0, total: 0 }) })),
   });
 }
 async function adminReviewerAdd(env, body) {
@@ -563,13 +668,19 @@ async function adminReviewerUpdate(env, id, body) {
   if (body.name !== undefined) { name = clean(body.name, 60); if (!name) return err('Please enter a name.'); }
   if (body.email !== undefined) { email = normEmail(body.email); if (!email) return err('Please enter a valid email address.'); }
   if (body.active !== undefined) active = body.active ? 1 : 0;
+  let languages = r.languages || 'English';
+  if (body.languages !== undefined) {
+    const ls = (Array.isArray(body.languages) ? body.languages : []).filter((x) => LANGUAGES.includes(x));
+    if (!ls.length) return err('Choose at least one language.');
+    languages = ls.join(',');
+  }
   const dupe = await env.DB.prepare('SELECT id FROM reviewers WHERE id != ? AND (name = ? COLLATE NOCASE OR lower(email) = ?)').bind(id, name, email.toLowerCase()).first();
   if (dupe) return err('Another reviewer already has that name or email.');
   if (!active && r.active) {
     const left = await env.DB.prepare('SELECT COUNT(*) n FROM reviewers WHERE active = 1 AND id != ?').bind(id).first();
     if (!left.n) return err('At least one reviewer must stay in the rotation.');
   }
-  await env.DB.prepare('UPDATE reviewers SET name = ?, email = ?, active = ? WHERE id = ?').bind(name, email, active, id).run();
+  await env.DB.prepare('UPDATE reviewers SET name = ?, email = ?, active = ?, languages = ? WHERE id = ?').bind(name, email, active, languages, id).run();
   return adminReviewerList(env);
 }
 async function adminReviewerMove(env, id, dir) {
@@ -593,7 +704,10 @@ async function adminReviewerNext(env, body) {
   const r = await env.DB.prepare('SELECT active FROM reviewers WHERE id = ?').bind(id).first();
   if (!r) return err('Not found', 404);
   if (!r.active) return err('That reviewer is not in the rotation. Add them back first.');
-  await env.DB.prepare("INSERT INTO meta (key, value) VALUES ('next_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(id).run();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO meta (key, value) VALUES ('next_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(id),
+    env.DB.prepare("INSERT INTO meta (key, value) VALUES ('force_next', '1') ON CONFLICT(key) DO UPDATE SET value = '1'"),
+  ]);
   return adminReviewerList(env);
 }
 
@@ -737,6 +851,7 @@ async function handle(req, env) {
   if (path === '/api/content' && method === 'GET') return publicContent(env);
   let rv;
   if ((rv = path.match(/^\/api\/review\/([a-f0-9]+)$/)) && (method === 'GET' || method === 'POST')) return reviewLink(env, rv[1], method, url);
+  if ((rv = path.match(/^\/api\/review\/([a-f0-9]+)\/eval$/)) && method === 'POST') return evalAction(env, rv[1], body);
   if (path === '/api/auth/start' && method === 'POST') return authStart(env, body);
   if (path === '/api/auth/code' && method === 'POST') return authCode(req, env, body);
   if (path === '/api/auth/verify' && method === 'POST') return authVerify(req, env, body);

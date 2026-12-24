@@ -5,7 +5,7 @@ export const esc = (s) =>
 const nl2br = (s) => esc(s).replace(/\r?\n/g, '<br>');
 
 // Sends one email through the Google Apps Script relay (see apps-script/Code.gs).
-export async function sendMail(env, { to, subject, html }) {
+export async function sendMail(env, { to, subject, html, cc, replyTo }) {
   if (!env.MAIL_RELAY_URL) {
     console.log('[mail not configured - not sent]', to, subject);
     return { ok: env.DEV === '1', error: 'MAIL_RELAY_URL is not set' };
@@ -14,13 +14,13 @@ export async function sendMail(env, { to, subject, html }) {
     const r = await fetch(env.MAIL_RELAY_URL, {
       method: 'POST',
       headers: { 'content-type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ secret: env.MAIL_SECRET, to, subject, html }),
+      body: JSON.stringify({ secret: env.MAIL_SECRET, to, subject, html, cc: cc && cc.length ? cc.join(',') : undefined, replyTo }),
       redirect: 'follow',
     });
     const text = await r.text();
     let j;
     try { j = JSON.parse(text); } catch { return { ok: false, error: 'Unexpected relay response: ' + text.slice(0, 120) }; }
-    return j.ok ? { ok: true } : { ok: false, error: j.error || 'relay error' };
+    return j.ok ? { ok: true, v: j.v || 1 } : { ok: false, error: j.error || 'relay error' };
   } catch (e) {
     return { ok: false, error: String(e) };
   }
@@ -90,10 +90,6 @@ export function reviewerEmail(p) {
     : `<p>Hi ${esc(reviewer.name)},</p>
 <p>A teacher just submitted a RISE video for evaluation. The details are below:</p>`);
 
-  const cc = CAMPUS_CC[user.campus];
-  const ccHtml = cc
-    ? `<p>As a reminder, because this video comes from <strong>${esc(user.campus)}</strong>, please cc your evaluation to: ${cc.map(esc).join(', ')}.</p>`
-    : '';
 
   const answers = lessons
     .map((l) => {
@@ -126,12 +122,8 @@ ${pasteBanner}
 <p><strong>The teacher said that if they were to do this lesson again, they would change the following:</strong><br>&ldquo;${nl2br(wouldChange)}&rdquo;</p>
 <p><strong>They also requested the following feedback from you:</strong><br>&ldquo;${nl2br(feedbackReq)}&rdquo;</p>
 <p>Please review the reflection answers below to ensure that the teacher gave thoughtful answers and did not use AI. Then please watch the video and complete your evaluation.</p>
-${ccHtml}
-<p>You can find the rubric for each module here: <a href="${esc(LINKS.rubrics)}">RISE Rubrics</a></p>
-<p><strong>If the teacher passes,</strong> please include the following at the end of your email:<br>
-"Now that you have met the requirements for the Capstone Demonstration and the Reflection Questions, please schedule a meeting with your principal. At this meeting you will go over your principal's observation of your class, the notes you have made in your <i>Teacher Resource Book</i>, and your checklist for all the learning and practice tasks from this module. Once your principal has signed off on those, you will be ready to move on to the next module!"</p>
-<p>When you finish your evaluation, please mark it as completed here: <a href="${esc(LINKS.tracker)}">RISE Evaluation Tracker</a>. If you have any questions, you can reach out to me or check the <a href="${esc(LINKS.expectations)}">Evaluator Expectations</a> document.</p>
-${reviewUrl ? `<p style="background:#eef3f7;border-left:4px solid #2b6f8f;padding:10px 12px"><strong>When you finish, record the result here (one click, no sign-in):</strong><br><a href="${esc(reviewUrl)}?s=passed" style="display:inline-block;margin:8px 8px 0 0;padding:7px 14px;background:#2f7d46;color:#fff;border-radius:5px;text-decoration:none">Mark as Passed</a><a href="${esc(reviewUrl)}?s=revise" style="display:inline-block;margin:8px 0 0;padding:7px 14px;background:#b46a00;color:#fff;border-radius:5px;text-decoration:none">Needs revision</a><br><span style="font-size:12px;color:#555">This only updates the site's tracker. You still send your evaluation to the teacher as usual.</span></p>` : ''}
+${reviewUrl ? `<p style="background:#eef3f7;border-left:4px solid #2b6f8f;padding:12px 14px"><strong>Do your evaluation on the RISE site (one click, no sign-in):</strong><br>The page plays the video, has this module's rubric as a checklist, and a place for your comments. When you choose Passed, Did not pass, or AI used, the site emails the teacher for you, with you and the campus principals copied.<br><a href="${esc(reviewUrl)}" style="display:inline-block;margin:10px 0 0;padding:10px 18px;background:#0f5c63;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold">Open the evaluation page</a></p>` : ''}
+<p>If you have any questions, you can reach out to me or check the <a href="${esc(LINKS.expectations)}">Evaluator Expectations</a> document. The rubric is also here: <a href="${esc(LINKS.rubrics)}">RISE Rubrics</a>.</p>
 <p>Thank you so much!<br>${esc(SENDER_SIGNATURE)}</p>
 ${qTotal === 0 ? '' : `<hr style="margin:26px 0;border:none;border-top:2px solid #ccc">
 <h2 style="margin:0 0 4px">Reflection answers: Module ${esc(mod.n)}</h2>

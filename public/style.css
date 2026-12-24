@@ -235,3 +235,11 @@ main.wide{max-width:1180px}
 .photos img{width:150px;height:150px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
 .photos .link-btn{font-size:.85rem;color:var(--red)}
 input[type=date]{font:inherit;padding:9px 12px;border:1.5px solid #b9b1a1;border-radius:9px;background:#fff}
+
+/* evaluator outcomes + admin tiles */
+.pill.ai{background:#efeaf8;color:#4a2f86}
+.cell.ai{background:#efeaf8;color:#4a2f86}
+.tiles{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 10px}
+.tile{flex:1 1 140px;background:#fff;border:1px solid #e3ddcf;border-top:4px solid #0f5c63;border-radius:8px;padding:10px 14px;font-size:.9rem}
+.tile .n{font-size:1.9rem;font-weight:700;font-family:Georgia,serif;line-height:1.1}
+.tile.warn{border-top-color:#c27a00}.tile.ok{border-top-color:#2f7d46}.tile.bad{border-top-color:#a65a00}.tile.ai{border-top-color:#4a2f86}

@@ -26,7 +26,7 @@ async function login(email, details) {
   const c = new Client();
   let r = await c.call('POST', '/api/auth/start', { email });
   c.start = r.d;
-  r = await c.call('POST', '/api/auth/code', { email, ...details });
+  r = await c.call('POST', '/api/auth/code', { email, ...(details.campus ? { language: 'English' } : {}), ...details });
   if (r.s !== 200) { c.fail = r; return c; }
   const v = await c.call('POST', '/api/auth/verify', { email, code: r.d.devCode });
   c.user = v.d.user;

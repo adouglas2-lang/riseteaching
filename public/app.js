@@ -3,6 +3,7 @@ import { installChecklist } from './checklist.js';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CAMPUSES = ['Tamil Nadu', 'Bihar', 'Other'];
+const LANGUAGES = ['English', 'Hindi', 'Tamil', 'Other'];
 
 let C = null; // course content (public/content.json)
 const S = { user: null, answers: {}, pasted: {}, progress: new Set(), subs: [], upto: 99, mentor: null, signoffs: new Map(), obs: new Map(), roles: null };
@@ -97,6 +98,7 @@ function lockedView(n) {
   const latest = S.subs.find((q) => q.module === n - 1);
   const why = st === 'pending' ? `Your Module ${n - 1} submission is with your reviewer${latest ? ', <strong>' + esc(latest.reviewer) + '</strong>' : ''}. This module opens as soon as they mark it Passed.`
     : st === 'revise' ? `Your reviewer asked for changes to your Module ${n - 1} demonstration. Please revise and resubmit it. This module opens once it is marked Passed.`
+    : st === 'ai' ? `Your Module ${n - 1} reflection answers need to be rewritten in your own words. Please check your email from your evaluator, redo the reflection questions and resubmit. This module opens once it is marked Passed.`
     : `To unlock it, complete Module ${n - 1} and submit your capstone demonstration. This module opens once your reviewer marks it Passed.`;
   setMain(`<p class="crumb">Module ${n}</p><h1>🔒 ${esc(m.title)}</h1><div class="notice"><strong>Module ${n} is locked.</strong> ${why}</div><p><a class="btn" href="#/c/${n - 1}">Go to the Module ${n - 1} capstone${pm ? ': ' + esc(pm.title) : ''}</a></p><p class="small">If you already completed Module ${n - 1} before this site existed, ask the program administrator to unlock this module for you.</p>`, `Module ${n} (locked)`);
 }
@@ -177,11 +179,12 @@ $('#scrim').onclick = closeMenu;
 function viewHome() {
   let h = '';
   if (S.user) {
+    if (S.user.kind === 'teacher' && !S.user.language) h += `<div class="notice"><strong>One quick thing:</strong> please tell us the language you teach your classes in, so your video goes to an evaluator who understands it. <a href="#/me">Open your account</a></div>`;
     h += `<div class="card"><h2>Welcome back, ${esc(S.user.name.split(' ')[0])}</h2><div class="modgrid">`;
     for (const m of C.modules) {
       const total = moduleLessons(m).length, done = moduleDone(m);
       const st = subStatus(m.n), lk = isLocked(m.n);
-      const stTxt = st === 'passed' ? ' · passed ✓' : st === 'revise' ? ' · needs revision' : st ? ' · in review' : '';
+      const stTxt = st === 'passed' ? ' · passed ✓' : st === 'revise' ? ' · did not pass' : st === 'ai' ? ' · redo reflections' : st ? ' · in review' : '';
       h += `<a class="modcard${lk ? ' locked' : ''}" href="#/m/${m.n}"><b>${lk ? '🔒 ' : ''}Module ${m.n}: ${esc(m.title)}</b><div class="meta">${lk ? `Locked until Module ${m.n - 1} is passed` : `${done} of ${total} lessons complete${stTxt}`}</div><div class="bar"><i style="width:${total ? Math.round((done / total) * 100) : 0}%"></i></div></a>`;
     }
     h += `</div></div>`;
@@ -352,7 +355,7 @@ function submitInner(m) {
   let h = '';
   if (prior.length) {
     const p = prior[0];
-    h += `<div class="notice ok">You submitted this module on ${new Date(p.at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}. Your reviewer is <strong>${esc(p.reviewer)}</strong>. Status: <strong>${p.status === 'passed' ? 'Passed' : p.status === 'revise' ? 'Needs revision' : 'Waiting for review'}</strong>. If you submit again, it counts as a resubmission and goes to the same reviewer.</div>`;
+    h += `<div class="notice ok">You submitted this module on ${new Date(p.at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}. Your reviewer is <strong>${esc(p.reviewer)}</strong>. Status: <strong>${p.status === 'passed' ? 'Passed' : p.status === 'revise' ? 'Did not pass. Check your email for next steps' : p.status === 'ai' ? 'Reflection answers need to be rewritten. Check your email' : 'Waiting for review'}</strong>. If you submit again, it counts as a resubmission and goes to the same reviewer.</div>`;
   }
   const open = CK.tasksOf(m).filter((l) => !S.signoffs.has(l.id));
   if (open.length) {
@@ -419,11 +422,13 @@ function viewSignin() {
     <label for="cp">Your campus</label><select id="cp" required><option value="">Choose…</option>${CAMPUSES.map((c) => `<option${v.campus === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
     <label for="sd">Highest standard you teach</label><select id="sd" required><option value="">Choose…</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((s) => `<option${String(v.standard) === String(s) ? ' selected' : ''}>${s}</option>`).join('')}</select>
     <p class="small">This decides which lessons are required for you. Lesson 4.4 is for standards 4 to 12, and lesson 6.5 is for standards 6 to 12.</p>
+    <label for="lg">Language you teach your classes in</label><select id="lg" required><option value="">Choose…</option>${LANGUAGES.map((c) => `<option${v.language === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    <p class="small">We use this to send your video to an evaluator who can understand your lesson.</p>
     <p class="err" id="e2" role="alert" hidden></p>
     <p style="margin:18px 0 0" class="row"><button class="btn" type="submit">Email me a code</button><button class="btn secondary" type="button" id="bk">Back</button></p></form>`;
     $('#nm').focus();
     $('#bk').onclick = emailStep;
-    $('#f2').onsubmit = (e) => { e.preventDefault(); sendCode({ name: $('#nm').value, campus: $('#cp').value, standard: $('#sd').value }, 'e2'); };
+    $('#f2').onsubmit = (e) => { e.preventDefault(); sendCode({ name: $('#nm').value, campus: $('#cp').value, standard: $('#sd').value, language: $('#lg').value }, 'e2'); };
   };
   const mentorStep = () => {
     card.innerHTML = `<form id="f4" novalidate><p style="margin-top:0">A teacher named <strong>${esc(email)}</strong> as their mentor teacher. Enter your name to create your account. You will use it to sign off their practice tasks.</p>
@@ -477,6 +482,7 @@ function viewMe() {
   <label for="pc">Campus</label><select id="pc">${CAMPUSES.map((c) => `<option${u.campus === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
   <label for="ps">Highest standard you teach</label><select id="ps">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((s) => `<option${u.standard === s ? ' selected' : ''}>${s}</option>`).join('')}</select>
   ${u.kind !== 'teacher' ? '<label class="check" style="font-weight:400"><input type="checkbox" id="penr"> I am also taking the RISE certification myself</label><p class="small">Leave this unticked if you only use this account as a mentor teacher or principal. Choose your real campus and standard above if you tick it.</p>' : ''}
+  <label for="pl">Language you teach your classes in</label><select id="pl"><option value=""${u.language ? '' : ' selected'}>Choose…</option>${LANGUAGES.map((c) => `<option${u.language === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
   <p class="err" id="pe" role="alert" hidden></p><p id="po" class="small" hidden>Saved.</p>
   <p style="margin-top:18px"><button class="btn" type="submit">Save changes</button></p></form></div>`;
   if (u.kind === 'teacher') h += CK.mentorBox();
@@ -488,14 +494,14 @@ function viewMe() {
   if (u.kind === 'teacher') CK.wireMentorBox();
   $('#pf').onsubmit = async (e) => {
     e.preventDefault(); $('#pe').hidden = true; $('#po').hidden = true;
-    try { const d = await api('/me', { method: 'PATCH', body: { name: $('#pn').value, campus: $('#pc').value, standard: $('#ps').value, enroll: !!($('#penr') && $('#penr').checked) } }); S.user = { ...S.user, ...d.user }; renderChrome(); $('#po').hidden = false; }
+    try { const d = await api('/me', { method: 'PATCH', body: { name: $('#pn').value, campus: $('#pc').value, standard: $('#ps').value, language: $('#pl').value, enroll: !!($('#penr') && $('#penr').checked) } }); S.user = { ...S.user, ...d.user }; renderChrome(); $('#po').hidden = false; }
     catch (ex) { $('#pe').textContent = ex.message; $('#pe').hidden = false; }
   };
 }
 
 // ---------- admin ----------
-const ST = { pending: 'Pending', passed: 'Passed', revise: 'Needs revision' };
-const stPill = (st) => `<span class="pill ${st === 'passed' ? 'ok' : st === 'revise' ? 'bad' : 'warn'}">${esc(ST[st] || st)}</span>`;
+const ST = { pending: 'Pending', passed: 'Passed', revise: 'Did not pass', ai: 'AI used' };
+const stPill = (st) => `<span class="pill ${st === 'passed' ? 'ok' : st === 'revise' ? 'bad' : st === 'ai' ? 'ai' : 'warn'}">${esc(ST[st] || st)}</span>`;
 const fmtD = (ms) => ms ? new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const fmtDay = (ms) => ms ? new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 const AD = { tab: 'subs', data: null, f: { reviewer: '', module: '', status: '', q: '' } };
@@ -510,7 +516,10 @@ function drawAdmin() {
   const d = AD.data, f = AD.f;
   const tab = (id, label) => `<button class="tab${AD.tab === id ? ' on' : ''}" data-tab="${id}">${label}</button>`;
   const pend = d.submissions.filter((x) => x.review_status === 'pending').length;
-  let h = `<h1>Admin</h1><p>${d.users} teachers signed up · ${d.submissions.length} submissions · ${pend} awaiting review</p>
+  const cnt = (st) => d.submissions.filter((x) => x.review_status === st).length;
+  const langs = {}; for (const t of d.teachers) { const l = t.language || 'not chosen'; langs[l] = (langs[l] || 0) + 1; }
+  const tile = (n, t, c) => `<div class="tile ${c}"><div class="n">${n}</div><div>${t}</div></div>`;
+  let h = `<h1>Admin</h1><div class="tiles">${tile(pend, 'waiting for a review', 'warn')}${tile(cnt('passed'), 'passed', 'ok')}${tile(cnt('revise'), 'did not pass', 'bad')}${tile(cnt('ai'), 'flagged for AI', 'ai')}${tile(d.users, 'teachers signed up', '')}</div><p class="small">Teachers by language: ${Object.entries(langs).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</p>
 <div class="tabs">${tab('subs', 'Submissions')}${tab('teachers', 'Teacher progress')}${tab('reviewers', 'Reviewers')}${tab('principals', 'Principals')}<a class="csv" href="/api/admin/export.csv">Download CSV</a></div>`;
   if (AD.tab === 'subs') h += adminSubs(d, f);
   else if (AD.tab === 'teachers') h += adminTeachers(d);
@@ -546,9 +555,9 @@ function adminSubs(d, f) {
   const sel = (key, label, opts) => `<select data-f="${key}" aria-label="${label}"><option value="">${label}</option>${opts.map(([v, t]) => `<option value="${esc(v)}"${f[key] === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   let h = `<div class="filters">${sel('reviewer', 'All reviewers', names.map((n) => [n, n]))}${sel('module', 'All modules', d.modules.map((m) => [m.n, 'Module ' + m.n]))}${sel('status', 'All statuses', Object.entries(ST))}<input data-f="q" type="search" placeholder="Search teacher" value="${esc(f.q)}"></div>`;
   if (!rows.length) return h + '<p>No submissions match.</p>';
-  h += '<div style="overflow:auto"><table><thead><tr><th>#</th><th>Teacher</th><th>Campus</th><th>Module</th><th>Reviewer</th><th>Submitted</th><th>Status</th><th>Pasted</th><th>Email</th></tr></thead><tbody>';
+  h += '<div style="overflow:auto"><table><thead><tr><th>#</th><th>Teacher</th><th>Campus</th><th>Lang</th><th>Module</th><th>Reviewer</th><th>Submitted</th><th>Status</th><th>Pasted</th><th>Email</th></tr></thead><tbody>';
   for (const x of rows) {
-    h += `<tr><td><a href="#/admin/s/${x.id}">${x.id}</a></td><td><a href="#/admin/s/${x.id}">${esc(x.name)}</a><br><span class="small">${esc(x.email)}</span></td><td>${esc(x.campus)}</td><td>${x.module}${x.is_resubmission ? ' (re)' : ''}</td><td>${esc(x.reviewer_name)}<br>${reassignSel(x.id, x.reviewer_name)}</td><td>${fmtD(x.created_at)}</td>
+    h += `<tr><td><a href="#/admin/s/${x.id}">${x.id}</a></td><td><a href="#/admin/s/${x.id}">${esc(x.name)}</a><br><span class="small">${esc(x.email)}</span></td><td>${esc(x.campus)}</td><td>${esc(x.language || 'English')}</td><td>${x.module}${x.is_resubmission ? ' (re)' : ''}</td><td>${esc(x.reviewer_name)}<br>${reassignSel(x.id, x.reviewer_name)}</td><td>${fmtD(x.created_at)}</td>
 <td>${stPill(x.review_status)}<br><select data-quick="${x.id}:s" aria-label="Change status">${Object.entries(ST).map(([v, t]) => `<option value="${v}"${x.review_status === v ? ' selected' : ''}>${t}</option>`).join('')}</select>${x.reviewed_at ? `<br><span class="small">${fmtDay(x.reviewed_at)}</span>` : ''}</td>
 <td>${x.paste_count || ''}</td><td>${x.email_sent ? '<span class="pill ok">sent</span>' : `<span class="pill warn">not sent (${x.email_attempts})</span> <button class="link-btn" data-resend="${x.id}">resend</button>`}</td></tr>`;
   }
@@ -556,14 +565,14 @@ function adminSubs(d, f) {
 }
 function adminTeachers(d) {
   const cell = (m, t) => {
-    if (m.sub) return `<a href="#/admin/s/${m.sub.id}" class="cell ${m.sub.status}">${m.sub.status === 'passed' ? 'Passed' : m.sub.status === 'revise' ? 'Revise' : 'In review'}</a>`;
+    if (m.sub) return `<a href="#/admin/s/${m.sub.id}" class="cell ${m.sub.status}">${m.sub.status === 'passed' ? 'Passed' : m.sub.status === 'revise' ? 'Revise' : m.sub.status === 'ai' ? 'AI' : 'In review'}</a>`;
     if (m.n > t.unlocked) return '<span class="cell none" title="Locked">🔒</span>';
     if (m.done === 0) return '<span class="cell none">–</span>';
     return `<span class="cell prog">${m.done}/${m.total}</span>`;
   };
   let h = `<p class="small">Each box shows lessons marked complete (done/total). Once a teacher submits, it shows the review status. Click it to open the submission. A 🔒 means the module is still locked for that teacher: modules open when the previous capstone is marked Passed, or you can unlock them by hand.</p><div style="overflow:auto"><table><thead><tr><th>Teacher</th><th>Campus</th>${d.modules.map((m) => `<th title="${esc(m.title)}">M${m.n}</th>`).join('')}<th>Last active</th><th>Unlock</th></tr></thead><tbody>`;
   for (const t of d.teachers) {
-    h += `<tr><td>${esc(t.name)}<br><span class="small">${esc(t.email)} · std ${t.standard}<br>Mentor: ${t.mentor ? esc(t.mentor) : 'none yet'}</span></td><td>${esc(t.campus)}</td>${t.modules.map((m) => `<td>${cell(m, t)}</td>`).join('')}<td>${t.last ? fmtDay(t.last) : '<span class="small">never</span>'}</td><td><select data-unlock="${t.id}" data-name="${esc(t.name)}" aria-label="Unlock modules"><option value="">Unlock…</option>${d.modules.map((m) => `<option value="${m.n}">Through Module ${m.n}</option>`).join('')}</select>${t.manual > 1 ? `<br><span class="small">manual: through M${t.manual}</span>` : ''}</td></tr>`;
+    h += `<tr><td>${esc(t.name)}<br><span class="small">${esc(t.email)} · std ${t.standard}<br>Mentor: ${t.mentor ? esc(t.mentor) : 'none yet'}</span></td><td>${esc(t.campus)}<br><span class="small">${esc(t.language || 'language not set')}</span></td>${t.modules.map((m) => `<td>${cell(m, t)}</td>`).join('')}<td>${t.last ? fmtDay(t.last) : '<span class="small">never</span>'}</td><td><select data-unlock="${t.id}" data-name="${esc(t.name)}" aria-label="Unlock modules"><option value="">Unlock…</option>${d.modules.map((m) => `<option value="${m.n}">Through Module ${m.n}</option>`).join('')}</select>${t.manual > 1 ? `<br><span class="small">manual: through M${t.manual}</span>` : ''}</td></tr>`;
   }
   return h + '</tbody></table></div>';
 }
@@ -576,15 +585,16 @@ async function loadReviewers(data) {
   const ni = act.findIndex((r) => r.id === d.nextId);
   const order = ni < 0 ? act : [...act.slice(ni), ...act.slice(0, ni)];
   let h = `<p><strong>Next submissions go to:</strong> ${order.map((r, i) => i === 0 ? `<span class="pill ok">${esc(r.name)}</span>` : esc(r.name)).join(' → ')} → (back to ${esc(order[0] ? order[0].name : '')})</p>
+<p class="small"><strong>How videos are assigned:</strong> Hindi videos go to reviewers who speak Hindi. English videos go to whichever English-speaking reviewer has had the fewest new videos in the last ${d.loadDays} days, so a reviewer who also gets Hindi videos gets fewer English ones and everyone's total stays about even. Tamil and other languages go to whoever is next in the rotation. "Make next" sends the next fitting video to that person.</p>
 <p class="small">Teachers resubmitting a module always go back to the reviewer they had before, as long as that reviewer is still in the rotation. Taking someone out of the rotation does not move submissions they already have; use Reassign on the Submissions tab for that.</p>
-<div style="overflow:auto"><table><thead><tr><th>Order</th><th>Reviewer</th><th>Rotation</th><th>Pending</th><th>Passed</th><th>Revise</th><th>Total</th><th></th></tr></thead><tbody>`;
+<div style="overflow:auto"><table><thead><tr><th>Order</th><th>Reviewer</th><th>Rotation</th><th>Languages</th><th>Last ${d.loadDays} days (new)</th><th>Pending</th><th>Passed</th><th>Revise</th><th>AI</th><th>Total</th><th></th></tr></thead><tbody>`;
   rs.forEach((r, i) => {
     const isNext = r.id === d.nextId;
     h += `<tr class="${r.active ? '' : 'out'}"><td><button class="link-btn" data-mv="${r.id}:up" ${i === 0 ? 'disabled' : ''} aria-label="Move up">▲</button> <button class="link-btn" data-mv="${r.id}:down" ${i === rs.length - 1 ? 'disabled' : ''} aria-label="Move down">▼</button></td>
 <td><strong>${esc(r.name)}</strong><br><span class="small">${esc(r.email)}</span></td>
 <td>${r.active ? (isNext ? '<span class="pill ok">Next up</span>' : '<span class="pill ok">In rotation</span>') : '<span class="pill warn">Out</span>'}</td>
-<td>${r.pending}</td><td>${r.passed}</td><td>${r.revise}</td><td>${r.total}</td>
-<td>${r.active && !isNext ? `<button class="link-btn" data-next="${r.id}">Make next</button> · ` : ''}<button class="link-btn" data-toggle="${r.id}" data-active="${r.active ? 1 : 0}" data-pending="${r.pending}" data-name="${esc(r.name)}">${r.active ? 'Remove from rotation' : 'Add back'}</button> · <button class="link-btn" data-edit="${r.id}" data-name="${esc(r.name)}" data-email="${esc(r.email)}">Edit</button></td></tr>`;
+<td>${esc(r.languages.split(',').join(', '))}</td><td><strong>${r.recent.hindi + r.recent.english + r.recent.other}</strong> <span class="small">(${r.recent.hindi} Hindi, ${r.recent.english} English${r.recent.other ? ', ' + r.recent.other + ' other' : ''})</span></td><td>${r.pending}</td><td>${r.passed}</td><td>${r.revise}</td><td>${r.ai || 0}</td><td>${r.total}</td>
+<td>${r.active && !isNext ? `<button class="link-btn" data-next="${r.id}">Make next</button> · ` : ''}<button class="link-btn" data-toggle="${r.id}" data-active="${r.active ? 1 : 0}" data-pending="${r.pending}" data-name="${esc(r.name)}">${r.active ? 'Remove from rotation' : 'Add back'}</button> · <button class="link-btn" data-edit="${r.id}" data-name="${esc(r.name)}" data-email="${esc(r.email)}">Edit</button> · <button class="link-btn" data-lang="${r.id}" data-cur="${esc(r.languages)}" data-name="${esc(r.name)}">Languages</button></td></tr>`;
   });
   h += `</tbody></table></div>
 <h3>Add a reviewer</h3><form id="addRev" class="filters"><input name="name" placeholder="Name" required maxlength="60"><input name="email" type="email" placeholder="Email address" required><button class="tab on" type="submit">Add to the end of the rotation</button></form><p id="revErr" class="err"></p>`;
@@ -601,6 +611,10 @@ async function loadReviewers(data) {
     const name = prompt('Name:', b.dataset.name); if (name === null) return;
     const email = prompt('Email address:', b.dataset.email); if (email === null) return;
     run('/admin/reviewers/' + b.dataset.edit, { name, email });
+  });
+  box.querySelectorAll('[data-lang]').forEach((b) => b.onclick = () => {
+    const v = prompt(`Languages ${b.dataset.name} can evaluate, separated by commas (${LANGUAGES.join(', ')}):`, b.dataset.cur.split(',').join(', ')); if (v === null) return;
+    run('/admin/reviewers/' + b.dataset.lang, { languages: v.split(',').map((x) => x.trim()).filter(Boolean).map((x) => x[0].toUpperCase() + x.slice(1).toLowerCase()) });
   });
   $('#addRev').onsubmit = async (e) => { e.preventDefault(); const f = e.target; try { const nd = await api('/admin/reviewers', { method: 'POST', body: { name: f.name.value, email: f.email.value } }); AD.data = await api('/admin/overview'); loadReviewers(nd); } catch (ex) { $('#revErr').textContent = ex.message; } };
 }

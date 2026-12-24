@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
   mentor_email      TEXT,                -- the mentor teacher this teacher named
   mentor_invited_at INTEGER,
   mentor_nudged_at  INTEGER,
-  kind        TEXT NOT NULL DEFAULT 'teacher'   -- teacher | mentor | principal
+  kind        TEXT NOT NULL DEFAULT 'teacher',  -- teacher | mentor | principal
+  language    TEXT                              -- language the teacher teaches in
 );
 CREATE INDEX IF NOT EXISTS idx_users_mentor ON users(mentor_email);
 
@@ -80,9 +81,13 @@ CREATE TABLE IF NOT EXISTS submissions (
   email_attempts  INTEGER NOT NULL DEFAULT 0,
   created_at      INTEGER NOT NULL,
   sent_at         INTEGER,
-  review_status   TEXT NOT NULL DEFAULT 'pending',   -- pending | passed | revise
+  review_status   TEXT NOT NULL DEFAULT 'pending',   -- pending | passed | revise | ai
   reviewed_at     INTEGER,
-  review_token    TEXT                              -- secret in the reviewer's one-click links
+  review_token    TEXT,                             -- secret in the reviewer's evaluation link
+  language        TEXT,                             -- language the teacher teaches in
+  eval_json       TEXT,                             -- rubric items the evaluator ticked
+  eval_comment    TEXT,
+  outcome_at      INTEGER                           -- when the result email went to the teacher
 );
 CREATE INDEX IF NOT EXISTS idx_sub_token ON submissions(review_token);
 CREATE INDEX IF NOT EXISTS idx_sub_user ON submissions(user_id, module);
@@ -98,7 +103,8 @@ CREATE TABLE IF NOT EXISTS reviewers (
   name      TEXT NOT NULL UNIQUE COLLATE NOCASE,
   email     TEXT NOT NULL,
   active    INTEGER NOT NULL DEFAULT 1,
-  position  INTEGER NOT NULL
+  position  INTEGER NOT NULL,
+  languages TEXT NOT NULL DEFAULT 'English'
 );
 INSERT OR IGNORE INTO reviewers (id, name, email, active, position) VALUES
   (1, 'Alex',   'adouglas2@gmail.com',       1, 1),
@@ -189,3 +195,6 @@ CREATE TABLE IF NOT EXISTS observation_photos (
   created_at     INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_photos_obs ON observation_photos(observation_id);
+
+-- Kavita handles Hindi and English videos.
+UPDATE reviewers SET languages = 'Hindi,English' WHERE lower(name) = 'kavita';

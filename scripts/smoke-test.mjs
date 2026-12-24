@@ -13,11 +13,11 @@ class Client {
     return { s: r.status, d };
   }
 }
-async function signup(email, name, campus, standard) {
+async function signup(email, name, campus, standard, language = 'English') {
   const c = new Client();
   let r = await c.call('POST', '/api/auth/start', { email });
   ok(r.s === 200 && r.d.exists === false, `new user ${email} not registered yet`);
-  r = await c.call('POST', '/api/auth/code', { email, name, campus, standard });
+  r = await c.call('POST', '/api/auth/code', { email, name, campus, standard, language });
   ok(r.s === 200 && /^\d{6}$/.test(r.d.devCode), 'code issued');
   const bad = await c.call('POST', '/api/auth/verify', { email, code: '000000' });
   ok(bad.s === 400, 'wrong code rejected');
@@ -43,7 +43,7 @@ const c1 = new Client();
 r = await c1.call('GET', '/api/state'); ok(r.s === 200 && r.d.user === null, 'state is empty when signed out');
 r = await c1.call('PUT', '/api/answers/1.1-1', { text: 'x' }); ok(r.s === 401, 'saving requires sign-in');
 r = await c1.call('POST', '/api/auth/code', { email: 'bad' }); ok(r.s === 400, 'bad email rejected');
-r = await c1.call('POST', '/api/auth/code', { email: 'x@example.com', name: 'X', campus: 'Mars', standard: 5 }); ok(r.s === 400, 'bad campus rejected');
+r = await c1.call('POST', '/api/auth/code', { email: 'x@example.com', name: 'X', campus: 'Mars', standard: 5, language: 'English' }); ok(r.s === 400, 'bad campus rejected');
 r = await fetch(B + '/api/auth/start', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: '{"email":"a@b.co"}' }); ok(r.status === 403, 'cross-site POST blocked');
 
 const stamp = Date.now();
@@ -172,6 +172,65 @@ r = await adm.call('POST', '/api/admin/reviewers/1', { active: false }); ok(r.s 
 for (const x of (await adm.call('GET', '/api/admin/reviewers')).d.reviewers.filter((y) => !y.active)) await adm.call('POST', `/api/admin/reviewers/${x.id}`, { active: true });
 pg = await fetch(B + '/api/review/' + 'a'.repeat(32)); ok(pg.status === 404, 'unknown review link is 404');
 pg = await fetch(B + '/api/review/' + tok + '?s=hax', { method: 'POST' }); ok(pg.status === 400, 'unknown status via link rejected');
+
+// ---- language, language-aware assignment, evaluator page, result emails ----
+{
+  const nolang = new Client();
+  let r2 = await nolang.call('POST', '/api/auth/code', { email: `nolang-${stamp}@example.com`, name: 'No Lang', campus: 'Other', standard: 3 });
+  ok(r2.s === 400, 'sign-up without a language is rejected');
+  r2 = await nolang.call('POST', '/api/auth/code', { email: `nolang-${stamp}@example.com`, name: 'No Lang', campus: 'Other', standard: 3, language: 'Klingon' });
+  ok(r2.s === 400, 'unknown language is rejected');
+  r2 = await adm.call('GET', '/api/admin/reviewers');
+  const kav = r2.d.reviewers.find((x) => x.name === 'Kavita');
+  ok(kav && kav.languages.includes('Hindi') && kav.languages.includes('English'), 'Kavita is set up for Hindi and English');
+  const mk = async (tag, language) => { const t = await signup(`${tag}-${stamp}@example.com`, tag + ' Teacher', 'Bihar', 3, language); ok(await fill(t, qids(1, 3)), tag + ' answers'); await signAll(t, mentor, mEm); const x = await t.call('POST', '/api/submit', sub); ok(x.s === 200, tag + ' submits'); return { t, who: x.d.reviewer, id: x.d.id }; };
+  const h1 = await mk('hindi1', 'Hindi'), h2 = await mk('hindi2', 'Hindi');
+  ok(h1.who === 'Kavita' && h2.who === 'Kavita', 'Hindi videos go to the Hindi-speaking reviewer');
+  const tam = await mk('tamil1', 'Tamil'); ok(!!tam.who, 'a Tamil video still gets a reviewer');
+  const eng = [];
+  for (let i = 0; i < 6; i++) eng.push(await mk('eng' + i, 'English'));
+  ok(eng.filter((x) => x.who === 'Kavita').length <= 1, 'Kavita gets few English videos while she has Hindi ones');
+  r2 = await adm.call('GET', '/api/admin/reviewers');
+  const tot = (n) => { const x = r2.d.reviewers.find((y) => y.name === n); return x.recent.hindi + x.recent.english + x.recent.other; };
+  const names = r2.d.reviewers.filter((x) => x.active).map((x) => x.name);
+  ok(Math.max(...names.map(tot)) - Math.min(...names.map(tot)) <= 4, 'workloads stay close: ' + names.map((n) => n + ' ' + tot(n)).join(', '));
+
+  // evaluator page
+  const row = (await adm.call('GET', '/api/admin/overview')).d.submissions.find((x) => x.id === eng[0].id);
+  const tk = (id) => JSON.parse(execSync(`npx wrangler d1 execute riseteaching --local --json --command "SELECT review_token t FROM submissions WHERE id=${id}"`, { encoding: 'utf8' }))[0].results[0].t;
+  const tk0 = tk(eng[0].id);
+  let pg2 = await fetch(B + '/api/review/' + tk0); let html2 = await pg2.text();
+  ok(pg2.status === 200 && html2.includes('Students are actively thinking') && html2.includes('Passed') && html2.includes('eng0 Teacher'), 'evaluator page shows the rubric and the teacher');
+  ok(html2.includes('drive.google.com/file/d/abc/preview'), 'evaluator page embeds the video');
+  const call = (token, body) => fetch(B + '/api/review/' + token + '/eval', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (x) => ({ s: x.status, d: await x.json() }));
+  const ALL = { chunks: 1, nocopy: 1, think: 1, out: 1, group: 1, redirect: 1 };
+  r2 = await call(tk0, { outcome: 'passed', checks: { ...ALL, out: false }, comment: 'x' }); ok(r2.s === 400, 'cannot pass with a rubric item unticked');
+  r2 = await call(tk0, { outcome: 'revise', checks: ALL, comment: 'x' }); ok(r2.s === 400, 'cannot fail when every item is ticked');
+  r2 = await call(tk0, { outcome: 'bogus', checks: ALL }); ok(r2.s === 400, 'unknown outcome rejected');
+  r2 = await call(tk0, { outcome: 'passed', checks: ALL, comment: 'Lovely <b>lesson</b>' });
+  ok(r2.s === 200 && r2.d.subject.includes('you passed') && r2.d.html.includes('schedule a meeting with your principal') && r2.d.html.includes('Lovely &lt;b&gt;lesson') && r2.d.to.startsWith('eng0-') && r2.d.cc.length >= 1 && r2.d.cc.some((c) => c.includes('risingstaroutreach.org')), 'Passed preview has the principal text, escaped comments, and cc list');
+  let st0 = await eng[0].t.call('GET', '/api/state'); ok(st0.d.unlockedUpTo === 1, 'preview does not change anything');
+  r2 = await call(tk0, { outcome: 'passed', checks: ALL, comment: 'Lovely', send: true }); ok(r2.s === 200, 'Passed is sent');
+  st0 = await eng[0].t.call('GET', '/api/state'); ok(st0.d.unlockedUpTo === 2 && st0.d.submissions[0].status === 'passed', 'passing opens the next module');
+  r2 = await call(tk0, { outcome: 'passed', checks: ALL, send: true }); ok(r2.s === 409, 'a result cannot be sent twice');
+  html2 = await (await fetch(B + '/api/review/' + tk0)).text(); ok(html2.includes('Result sent: Passed') && html2.includes('read-only'), 'page becomes read-only after sending');
+
+  const tk1 = tk(eng[1].id);
+  r2 = await call(tk1, { outcome: 'revise', checks: { ...ALL, redirect: false }, comment: 'Needs more redirecting' });
+  ok(r2.s === 200 && r2.d.html.includes('mentor teacher') && r2.d.html.includes('Record another Capstone') && r2.d.html.includes('Group work is structured so off-task') && r2.d.html.includes('Needs more redirecting'), 'Did not pass email lists the missing item and the next steps');
+  r2 = await call(tk1, { outcome: 'revise', checks: { ...ALL, redirect: false }, comment: 'c', send: true }); ok(r2.s === 200, 'Did not pass is sent');
+  const st1 = await eng[1].t.call('GET', '/api/state'); ok(st1.d.unlockedUpTo === 1 && st1.d.submissions[0].status === 'revise', 'not passing keeps the next module locked');
+
+  const tk2 = tk(h1.id);
+  const ansBefore = Object.keys((await h1.t.call('GET', '/api/state')).d.answers || {}).length;
+  r2 = await call(tk2, { outcome: 'ai', checks: {} });
+  ok(r2.s === 200 && r2.d.html.includes('Artificial Intelligence') && r2.d.html.includes('resubmit Module 1') && r2.d.html.includes('riseteaching.org'), 'AI email adapts the text');
+  r2 = await call(tk2, { outcome: 'ai', checks: {}, send: true }); ok(r2.s === 200, 'AI result is sent');
+  const stH = await h1.t.call('GET', '/api/state');
+  ok(ansBefore > 0 && Object.keys(stH.d.answers || {}).length === 0 && stH.d.submissions[0].status === 'ai', 'AI result clears the teacher\'s answers and records the status');
+  r2 = await h1.t.call('POST', '/api/submit', sub); ok(r2.s === 400, 'teacher cannot resubmit until the reflections are rewritten');
+  r2 = await adm.call('GET', '/api/admin/submission/' + h1.id); ok(r2.d.lessons.some((l) => l.items.some((i) => i.a)), 'the submitted answers are still kept for the admin');
+}
 r = await t3.call('POST', '/api/auth/logout', {}); r = await t3.call('GET', '/api/state'); ok(r.d.user === null, 'logout ends session');
 console.log(`\n${pass} passed, ${fail} failed`); console.log('first-submission id', id1);
 process.exit(fail ? 1 : 0);
