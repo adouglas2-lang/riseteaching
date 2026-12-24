@@ -1,10 +1,11 @@
 // RISE Teacher Certification - front end (no framework, no build step)
+import { installChecklist } from './checklist.js';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CAMPUSES = ['Tamil Nadu', 'Bihar', 'Other'];
 
 let C = null; // course content (public/content.json)
-const S = { user: null, answers: {}, pasted: {}, progress: new Set(), subs: [], upto: 99 };
+const S = { user: null, answers: {}, pasted: {}, progress: new Set(), subs: [], upto: 99, mentor: null, signoffs: new Map(), obs: new Map(), roles: null };
 
 // ---------- API ----------
 async function api(path, opt = {}) {
@@ -31,7 +32,10 @@ async function loadState() {
     if (!d.user) throw new Error('signed out');
     S.user = d.user; S.answers = d.answers || {}; S.pasted = d.pasted || {};
     S.progress = new Set(d.progress); S.subs = d.submissions || []; S.upto = d.unlockedUpTo || 1;
-  } catch { S.user = null; S.answers = {}; S.pasted = {}; S.progress = new Set(); S.subs = []; S.upto = 99; }
+    S.mentor = d.user.mentor || null; S.roles = d.roles || null;
+    S.signoffs = new Map((d.signoffs || []).map((x) => [x.l, { by: x.by, at: x.at }]));
+    S.obs = new Map((d.observations || []).map((x) => [x.module, { on: x.on, signedAt: x.signedAt }]));
+  } catch { S.user = null; S.answers = {}; S.pasted = {}; S.progress = new Set(); S.subs = []; S.upto = 99; S.mentor = null; S.roles = null; S.signoffs = new Map(); S.obs = new Map(); }
 }
 
 // ---------- content loading (original text + admin edits) ----------
@@ -81,6 +85,8 @@ function moduleLessons(m) { return m.lessons.filter(needed); }
 function moduleDone(m) { return moduleLessons(m).filter((l) => S.progress.has(l.id)).length; }
 
 const editLink = (key) => (S.user && S.user.admin ? `<p class="editbar"><a class="btn secondary" href="#/edit/${key.replace(/:/g, '/')}">✏ Edit this page</a></p>` : '');
+// ---------- digital checklist (mentor sign-offs, principal observations): see checklist.js ----------
+const CK = installChecklist({ $, esc, api, S, setMain: (h, t, o) => setMain(h, t, o), mod, needed, moduleLessons, renderChrome: () => renderChrome(), getC: () => C, refresh: async () => { await loadState(); renderChrome(); } });
 
 // ---------- module gating ----------
 const isLocked = (n) => !!S.user && n > S.upto;
@@ -101,15 +107,20 @@ function renderChrome() {
   const route = currentRoute();
   const ub = $('#userbox');
   ub.innerHTML = S.user
-    ? `<a class="who" href="#/me">${esc(S.user.name)}</a>${S.user.admin ? '<a href="#/admin">Admin</a>' : ''}<button class="link-btn" id="signout">Sign out</button>`
+    ? `<a class="who" href="#/me">${esc(S.user.name)}</a>${CK.headerLinks()}${S.user.admin ? '<a href="#/admin">Admin</a>' : ''}<button class="link-btn" id="signout">Sign out</button>`
     : `<a class="btn secondary" style="padding:6px 14px" href="#/signin">Sign in</a>`;
   const so = $('#signout');
-  if (so) so.onclick = async () => { try { await api('/auth/logout', { method: 'POST', body: {} }); } catch { /* ignore */ } S.user = null; S.answers = {}; S.progress = new Set(); S.subs = []; S.upto = 99; renderChrome(); location.hash = '#/'; };
+  if (so) so.onclick = async () => { try { await api('/auth/logout', { method: 'POST', body: {} }); } catch { /* ignore */ } S.user = null; S.answers = {}; S.progress = new Set(); S.subs = []; S.upto = 99; S.mentor = null; S.roles = null; S.signoffs = new Map(); S.obs = new Map(); renderChrome(); location.hash = '#/'; };
 
   if (!C) return;
   const cur = (r) => (route === r ? ' aria-current="page"' : '');
-  const curMod = route.startsWith('/m/') ? +route.split('/')[2] : route.startsWith('/c/') ? +route.split('/')[2] : route.startsWith('/l/') ? +route.split('/')[2][0] : 0;
+  const curMod = route.startsWith('/m/') || route.startsWith('/c/') || route.startsWith('/k/') ? +route.split('/')[2] : route.startsWith('/l/') ? +route.split('/')[2][0] : 0;
   let h = `<a class="nav-home" href="#/"${cur('/')}>Home</a>`;
+  const rolesHtml = CK.navRoles(route);
+  const teacherUi = !S.user || S.user.kind === 'teacher';
+  h += CK.navTop(cur);
+  if (!teacherUi) h += rolesHtml; // mentors and principals see their own pages first
+  if (S.user) h += '<div class="nav-h">The course</div>';
   for (const m of C.modules) {
     const total = moduleLessons(m).length, done = moduleDone(m);
     h += `<details${curMod === m.n ? ' open' : ''}><summary>${isLocked(m.n) ? '🔒 ' : ''}Module ${m.n}: ${esc(m.title)}</summary><div class="sub">`;
@@ -118,17 +129,20 @@ function renderChrome() {
       const ok = needed(l);
       h += `<a href="#/l/${l.id}"${cur('/l/' + l.id)} class="${S.progress.has(l.id) ? 'done' : ''}${ok ? '' : ' muted-item'}">${esc(l.id)} ${esc(l.title)}</a>`;
     }
+    h += CK.navModuleLink(m, cur);
     h += `<a class="submit-link" href="#/c/${m.n}"${cur('/c/' + m.n)}>Capstone &amp; submit${subStatus(m.n) === 'passed' ? ' ✓' : subStatus(m.n) ? ' …' : ''}</a>`;
     h += `<div class="small" style="padding:2px 10px">${done} of ${total} lessons marked complete</div>`;
     h += `</div></details>`;
   }
+  if (teacherUi) h += rolesHtml;
   $('#nav').innerHTML = h;
 }
 
 // ---------- routing ----------
 const main = () => $('#main');
-function setMain(html, title) {
+function setMain(html, title, opts) {
   main().innerHTML = html;
+  main().classList.toggle('wide', !!(opts && opts.wide));
   document.title = (title ? title + ' | ' : '') + 'RISE Teacher Certification';
   window.scrollTo(0, 0);
   main().focus({ preventScroll: true });
@@ -138,6 +152,7 @@ async function route() {
   const r = currentRoute();
   renderChrome();
   let m;
+  if (CK.route(r)) return;
   if (r === '/' || r === '') return viewHome();
   if (r === '/signin') return viewSignin();
   if (r === '/me') return viewMe();
@@ -174,6 +189,7 @@ function viewHome() {
     h += `<div class="card"><h2>Start here</h2><p>Create a free account with your email to save your answers to the reflection questions and send your work to your reviewer. You can read every lesson without signing in.</p><p><a class="btn" href="#/signin">Sign in or create an account</a></p></div>`;
   }
   h = editLink('home') + h;
+  h = CK.homeCards() + h;
   h += `<div class="prose">${C.home || ''}</div>`;
   setMain(h, 'Home');
   hookEmbeds();
@@ -308,21 +324,18 @@ function viewLesson(id) {
     : `<div class="notice"><strong>Sign in to answer the questions in this lesson.</strong> They appear throughout the lesson, and your answers are saved in your account. <a href="#/signin?next=/l/${l.id}">Sign in or create an account</a>.</div>`;
   h += `<div class="prose">${body}</div>`;
   if (S.user && hasQs(l)) h += '<div id="status" class="status" role="status" aria-live="polite">All answers saved</div>';
-  if (S.user) h += `<label class="check"><input type="checkbox" id="doneBox"${S.progress.has(id) ? ' checked' : ''}> I have finished this lesson, including its practice task</label>`;
+  if (S.user) h += CK.lessonPanel(l);
   h += `<div class="pager"><span>${prev ? `<a class="btn secondary" href="#/l/${prev.id}">← ${esc(prev.id)}</a>` : `<a class="btn secondary" href="#/m/${m.n}">← Module intro</a>`}</span><span>${next && next.mod.n === m.n ? `<a class="btn" href="#/l/${next.id}">${esc(next.id)} →</a>` : `<a class="btn" href="#/c/${m.n}">Capstone →</a>`}</span></div>`;
   setMain(h, `${l.id} ${l.title}`);
   hookEmbeds();
   if (S.user && hasQs(l)) wireQuestions();
-  const box = $('#doneBox');
-  if (box) box.onchange = async () => {
-    try { await api('/progress/' + id, { method: 'PUT', body: { done: box.checked } }); box.checked ? S.progress.add(id) : S.progress.delete(id); renderChrome(); }
-    catch (e) { box.checked = !box.checked; alert(e.message); }
-  };
+  CK.wireLessonPanel(l);
 }
 
 // ---------- capstone + submit ----------
-function viewCapstone(n) {
+async function viewCapstone(n) {
   const m = mod(n);
+  if (S.user) { try { await loadState(); } catch { /* keep what we have */ } }
   if (!m) return setMain('<h1>Module not found</h1>');
   if (isLocked(m.n)) return lockedView(m.n);
   let h = editLink('m:' + m.n + ':capstone') + `<p class="crumb"><a href="#/m/${m.n}">Module ${m.n}: ${esc(m.title)}</a></p><h1>Capstone Demonstration</h1><div class="prose">${m.capstoneHtml || ''}</div>`;
@@ -341,6 +354,10 @@ function submitInner(m) {
     const p = prior[0];
     h += `<div class="notice ok">You submitted this module on ${new Date(p.at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}. Your reviewer is <strong>${esc(p.reviewer)}</strong>. Status: <strong>${p.status === 'passed' ? 'Passed' : p.status === 'revise' ? 'Needs revision' : 'Waiting for review'}</strong>. If you submit again, it counts as a resubmission and goes to the same reviewer.</div>`;
   }
+  const open = CK.tasksOf(m).filter((l) => !S.signoffs.has(l.id));
+  if (open.length) {
+    h += `<div class="notice"><strong>Your mentor teacher still needs to sign off ${open.length} practice task${open.length > 1 ? 's' : ''} before you can submit this capstone:</strong> ${open.map((l) => `<a href="#/l/${l.id}">${esc(l.id)} ${esc(l.title)}</a>`).join(', ')}. ${S.mentor ? 'Use “Remind my mentor” on your <a href="#/checklist">checklist</a> if they need a nudge.' : 'Start by <a href="#/checklist">adding your mentor teacher</a>.'} Your principal’s observation is not needed to submit.</div>`;
+  }
   if (lessons.length) {
     h += `<h3>Your reflection answers</h3><table><thead><tr><th>Lesson</th><th>Answered</th></tr></thead><tbody>`;
     for (const l of lessons) {
@@ -358,7 +375,7 @@ function submitInner(m) {
   <label for="change">If you taught this lesson again, what would you change?</label><textarea id="change" required></textarea>
   <label for="fb">What feedback would you like from your reviewer?</label><textarea id="fb" required></textarea>
   <p id="subErr" class="err" role="alert" hidden></p>
-  <p style="margin-top:20px"><button class="btn" id="subBtn" type="submit"${missing.length ? ' disabled' : ''}>${prior.length ? 'Resubmit to my reviewer' : 'Send to my reviewer'}</button></p></form>`;
+  <p style="margin-top:20px"><button class="btn" id="subBtn" type="submit"${missing.length || open.length ? ' disabled' : ''}>${prior.length ? 'Resubmit to my reviewer' : 'Send to my reviewer'}</button></p></form>`;
   return h;
 }
 function wireSubmit(m) {
@@ -386,13 +403,13 @@ function viewSignin() {
   if (S.user) { location.hash = '#' + next; return; }
   setMain(`<div class="auth"><h1>Sign in</h1><div class="card" id="authCard"></div><p class="small">We email you a one-time code, so there is no password to remember.</p></div>`, 'Sign in');
   const card = $('#authCard');
-  let email = '', exists = null;
+  let email = '', exists = null, invite = null;
   const emailStep = () => {
     card.innerHTML = `<form id="f1" novalidate><label for="em" style="margin-top:0">Your email address</label><input id="em" type="email" autocomplete="email" inputmode="email" required value="${esc(email)}"><p class="err" id="e1" role="alert" hidden></p><p style="margin:18px 0 0"><button class="btn" type="submit">Continue</button></p></form>`;
     $('#em').focus();
     $('#f1').onsubmit = async (e) => {
       e.preventDefault(); email = $('#em').value.trim().toLowerCase(); const er = $('#e1'); er.hidden = true;
-      try { const d = await api('/auth/start', { method: 'POST', body: { email } }); exists = d.exists; exists ? sendCode({}) : detailsStep(); }
+      try { const d = await api('/auth/start', { method: 'POST', body: { email } }); exists = d.exists; invite = d.invite || null; if (exists || invite === 'principal') sendCode({}); else if (invite === 'mentor') mentorStep(); else detailsStep(); }
       catch (ex) { er.textContent = ex.message; er.hidden = false; }
     };
   };
@@ -407,6 +424,24 @@ function viewSignin() {
     $('#nm').focus();
     $('#bk').onclick = emailStep;
     $('#f2').onsubmit = (e) => { e.preventDefault(); sendCode({ name: $('#nm').value, campus: $('#cp').value, standard: $('#sd').value }, 'e2'); };
+  };
+  const mentorStep = () => {
+    card.innerHTML = `<form id="f4" novalidate><p style="margin-top:0">A teacher named <strong>${esc(email)}</strong> as their mentor teacher. Enter your name to create your account. You will use it to sign off their practice tasks.</p>
+    <label for="nm4">Your name</label><input id="nm4" type="text" autocomplete="name" required>
+    <label class="check" style="font-weight:400"><input type="checkbox" id="enr"> I am also taking the RISE certification myself</label>
+    <div id="enrBox" hidden><label for="cp4">Your campus</label><select id="cp4"><option value="">Choose…</option>${CAMPUSES.map((c) => `<option>${esc(c)}</option>`).join('')}</select>
+    <label for="sd4">Highest standard you teach</label><select id="sd4"><option value="">Choose…</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((v) => `<option>${v}</option>`).join('')}</select></div>
+    <p class="err" id="e4" role="alert" hidden></p>
+    <p style="margin:18px 0 0" class="row"><button class="btn" type="submit">Email me a code</button><button class="btn secondary" type="button" id="bk4">Back</button></p></form>`;
+    $('#nm4').focus();
+    $('#enr').onchange = () => { $('#enrBox').hidden = !$('#enr').checked; };
+    $('#bk4').onclick = emailStep;
+    $('#f4').onsubmit = (e) => {
+      e.preventDefault();
+      const extra = { name: $('#nm4').value };
+      if ($('#enr').checked) { extra.campus = $('#cp4').value; extra.standard = $('#sd4').value; }
+      sendCode(extra, 'e4');
+    };
   };
   const sendCode = async (extra, errId) => {
     try {
@@ -425,7 +460,7 @@ function viewSignin() {
     $('#bk3').onclick = emailStep;
     $('#f3').onsubmit = async (e) => {
       e.preventDefault(); const er = $('#e3'); er.hidden = true;
-      try { await api('/auth/verify', { method: 'POST', body: { email, code: $('#cd').value } }); await loadState(); renderChrome(); location.hash = '#' + next; }
+      try { await api('/auth/verify', { method: 'POST', body: { email, code: $('#cd').value } }); await loadState(); renderChrome(); location.hash = '#' + (next !== '/' ? next : S.user && S.user.kind === 'principal' ? '/principal' : S.user && S.user.kind === 'mentor' ? '/mentor' : next); }
       catch (ex) { er.textContent = ex.message; er.hidden = false; }
     };
   };
@@ -441,16 +476,19 @@ function viewMe() {
   <label>Email</label><input type="email" value="${esc(u.email)}" disabled>
   <label for="pc">Campus</label><select id="pc">${CAMPUSES.map((c) => `<option${u.campus === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
   <label for="ps">Highest standard you teach</label><select id="ps">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((s) => `<option${u.standard === s ? ' selected' : ''}>${s}</option>`).join('')}</select>
+  ${u.kind !== 'teacher' ? '<label class="check" style="font-weight:400"><input type="checkbox" id="penr"> I am also taking the RISE certification myself</label><p class="small">Leave this unticked if you only use this account as a mentor teacher or principal. Choose your real campus and standard above if you tick it.</p>' : ''}
   <p class="err" id="pe" role="alert" hidden></p><p id="po" class="small" hidden>Saved.</p>
   <p style="margin-top:18px"><button class="btn" type="submit">Save changes</button></p></form></div>`;
+  if (u.kind === 'teacher') h += CK.mentorBox();
   h += `<div class="card"><h2>Your submissions</h2>`;
   if (!S.subs.length) h += `<p>You have not submitted anything yet.</p>`;
   else h += `<table><thead><tr><th>Module</th><th>Date</th><th>Reviewer</th></tr></thead><tbody>${S.subs.map((s) => `<tr><td>Module ${s.module}${s.resubmission ? ' (resubmission)' : ''}</td><td>${new Date(s.at).toLocaleDateString('en-US')}</td><td>${esc(s.reviewer)}</td></tr>`).join('')}</tbody></table>`;
   h += `</div>`;
   setMain(h, 'Your account');
+  if (u.kind === 'teacher') CK.wireMentorBox();
   $('#pf').onsubmit = async (e) => {
     e.preventDefault(); $('#pe').hidden = true; $('#po').hidden = true;
-    try { const d = await api('/me', { method: 'PATCH', body: { name: $('#pn').value, campus: $('#pc').value, standard: $('#ps').value } }); S.user = d.user; renderChrome(); $('#po').hidden = false; }
+    try { const d = await api('/me', { method: 'PATCH', body: { name: $('#pn').value, campus: $('#pc').value, standard: $('#ps').value, enroll: !!($('#penr') && $('#penr').checked) } }); S.user = { ...S.user, ...d.user }; renderChrome(); $('#po').hidden = false; }
     catch (ex) { $('#pe').textContent = ex.message; $('#pe').hidden = false; }
   };
 }
@@ -473,12 +511,14 @@ function drawAdmin() {
   const tab = (id, label) => `<button class="tab${AD.tab === id ? ' on' : ''}" data-tab="${id}">${label}</button>`;
   const pend = d.submissions.filter((x) => x.review_status === 'pending').length;
   let h = `<h1>Admin</h1><p>${d.users} teachers signed up · ${d.submissions.length} submissions · ${pend} awaiting review</p>
-<div class="tabs">${tab('subs', 'Submissions')}${tab('teachers', 'Teacher progress')}${tab('reviewers', 'Reviewers')}<a class="csv" href="/api/admin/export.csv">Download CSV</a></div>`;
+<div class="tabs">${tab('subs', 'Submissions')}${tab('teachers', 'Teacher progress')}${tab('reviewers', 'Reviewers')}${tab('principals', 'Principals')}<a class="csv" href="/api/admin/export.csv">Download CSV</a></div>`;
   if (AD.tab === 'subs') h += adminSubs(d, f);
   else if (AD.tab === 'teachers') h += adminTeachers(d);
+  else if (AD.tab === 'principals') h += '<div id="prbox"><p class="loading">Loading…</p></div>';
   else h += adminReviewers();
   setMain(h, 'Admin');
   if (AD.tab === 'reviewers') loadReviewers();
+  if (AD.tab === 'principals') CK.loadPrincipals($('#prbox'));
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { AD.tab = b.dataset.tab; drawAdmin(); });
   document.querySelectorAll('[data-f]').forEach((el) => el.onchange = el.oninput = () => { f[el.dataset.f] = el.value; const pos = el.selectionStart; drawAdmin(); const n = document.querySelector(`[data-f="${el.dataset.f}"]`); if (n && el.tagName === 'INPUT') { n.focus(); try { n.setSelectionRange(pos, pos); } catch { /* ignore */ } } });
   document.querySelectorAll('[data-resend]').forEach((b) => b.onclick = async () => { b.textContent = '…'; try { const r = await api('/admin/resend/' + b.dataset.resend, { method: 'POST', body: {} }); b.textContent = r.ok ? 'sent' : 'failed'; } catch { b.textContent = 'failed'; } });
@@ -523,7 +563,7 @@ function adminTeachers(d) {
   };
   let h = `<p class="small">Each box shows lessons marked complete (done/total). Once a teacher submits, it shows the review status. Click it to open the submission. A 🔒 means the module is still locked for that teacher: modules open when the previous capstone is marked Passed, or you can unlock them by hand.</p><div style="overflow:auto"><table><thead><tr><th>Teacher</th><th>Campus</th>${d.modules.map((m) => `<th title="${esc(m.title)}">M${m.n}</th>`).join('')}<th>Last active</th><th>Unlock</th></tr></thead><tbody>`;
   for (const t of d.teachers) {
-    h += `<tr><td>${esc(t.name)}<br><span class="small">${esc(t.email)} · std ${t.standard}</span></td><td>${esc(t.campus)}</td>${t.modules.map((m) => `<td>${cell(m, t)}</td>`).join('')}<td>${t.last ? fmtDay(t.last) : '<span class="small">never</span>'}</td><td><select data-unlock="${t.id}" data-name="${esc(t.name)}" aria-label="Unlock modules"><option value="">Unlock…</option>${d.modules.map((m) => `<option value="${m.n}">Through Module ${m.n}</option>`).join('')}</select>${t.manual > 1 ? `<br><span class="small">manual: through M${t.manual}</span>` : ''}</td></tr>`;
+    h += `<tr><td>${esc(t.name)}<br><span class="small">${esc(t.email)} · std ${t.standard}<br>Mentor: ${t.mentor ? esc(t.mentor) : 'none yet'}</span></td><td>${esc(t.campus)}</td>${t.modules.map((m) => `<td>${cell(m, t)}</td>`).join('')}<td>${t.last ? fmtDay(t.last) : '<span class="small">never</span>'}</td><td><select data-unlock="${t.id}" data-name="${esc(t.name)}" aria-label="Unlock modules"><option value="">Unlock…</option>${d.modules.map((m) => `<option value="${m.n}">Through Module ${m.n}</option>`).join('')}</select>${t.manual > 1 ? `<br><span class="small">manual: through M${t.manual}</span>` : ''}</td></tr>`;
   }
   return h + '</tbody></table></div>';
 }

@@ -1,6 +1,7 @@
 import QUESTIONS from '../content/questions.json';
 import { CAMPUSES, ADMIN_EMAILS } from './config.js';
 import { sendMail, loginEmail, reviewerEmail } from './email.js';
+import { makeChecklist } from './checklist.js';
 
 const enc = new TextEncoder();
 const SESSION_DAYS = 60;
@@ -106,6 +107,9 @@ async function lockedResponse(env, user, moduleN) {
   return moduleN > upto ? err(LOCK_MSG(moduleN), 403, { locked: true }) : null;
 }
 
+// ---------- digital checklist (mentor sign-offs, principal observations) ----------
+const CL = makeChecklist({ json, err, normEmail, clean, MODULES, unlockedUpTo });
+
 // ---------- sessions ----------
 async function getUser(req, env) {
   const m = (req.headers.get('cookie') || '').match(/(?:^|;\s*)rise_session=([a-f0-9]{64})/);
@@ -117,14 +121,17 @@ async function getUser(req, env) {
     ).bind(h, Date.now()).first()) || null
   );
 }
-const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, campus: u.campus, standard: u.standard, admin: ADMIN_EMAILS.includes(u.email) });
+const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, campus: u.campus, standard: u.standard, kind: u.kind || 'teacher', admin: ADMIN_EMAILS.includes(u.email) });
 
 // ---------- auth ----------
 async function authStart(env, body) {
   const email = normEmail(body.email);
   if (!email) return err('Please enter a valid email address.');
   const u = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
-  return json({ exists: !!u });
+  if (u) return json({ exists: true });
+  let invite = null;
+  try { invite = await CL.inviteFor(env, email); } catch (e) { console.log('invite lookup failed', e && e.message); }
+  return json({ exists: false, ...(invite ? { invite: invite.kind, inviteName: invite.name } : {}) });
 }
 
 async function authCode(req, env, body) {
@@ -139,13 +146,20 @@ async function authCode(req, env, body) {
   const user = await env.DB.prepare('SELECT id, name FROM users WHERE email = ?').bind(email).first();
   let signup = null;
   if (!user) {
-    const name = clean(body.name, 80);
+    let invite = null;
+    try { invite = await CL.inviteFor(env, email); } catch (e) { console.log('invite lookup failed', e && e.message); }
+    const name = clean(body.name, 80) || (invite && invite.name) || '';
     const campus = clean(body.campus, 40);
     const standard = parseInt(body.standard, 10);
     if (name.length < 2) return err('Please enter your name.');
-    if (!CAMPUSES.includes(campus)) return err('Please choose your campus.');
-    if (!(standard >= 1 && standard <= 12)) return err('Please choose the highest standard you teach.');
-    signup = { name, campus, standard };
+    if (invite && !campus && !body.standard) {
+      // Someone the administrator or a teacher invited (a principal or a mentor teacher): name only.
+      signup = { name, campus: invite.campus, standard: 1, kind: invite.kind };
+    } else {
+      if (!CAMPUSES.includes(campus)) return err('Please choose your campus.');
+      if (!(standard >= 1 && standard <= 12)) return err('Please choose the highest standard you teach.');
+      signup = { name, campus, standard };
+    }
   }
   const code = sixDigits();
   await env.DB.prepare('DELETE FROM codes WHERE email = ?').bind(email).run();
@@ -179,8 +193,13 @@ async function authVerify(req, env, body) {
   if (!user) {
     if (!row.signup_json) return err('Please start sign-up again.');
     const s = JSON.parse(row.signup_json);
-    await env.DB.prepare('INSERT INTO users (email, name, campus, standard, created_at) VALUES (?, ?, ?, ?, ?)')
-      .bind(email, s.name, s.campus, s.standard, Date.now()).run();
+    if (s.kind && s.kind !== 'teacher') {
+      await env.DB.prepare('INSERT INTO users (email, name, campus, standard, created_at, kind) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(email, s.name, s.campus, s.standard, Date.now(), s.kind).run();
+    } else {
+      await env.DB.prepare('INSERT INTO users (email, name, campus, standard, created_at) VALUES (?, ?, ?, ?, ?)')
+        .bind(email, s.name, s.campus, s.standard, Date.now()).run();
+    }
     user = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
   }
   const token = randHex(32);
@@ -209,8 +228,11 @@ async function getState(env, user) {
   const upto = await unlockedUpTo(env, user);
   const answers = {};
   for (const r of ans.results) answers[r.qid] = { t: r.text, u: r.updated_at };
+  let extras = {};
+  try { extras = await CL.stateExtras(env, user); } catch (e) { console.log('checklist state failed', e && e.message); }
   return json({
-    user: publicUser(user),
+    user: { ...publicUser(user), mentor: extras.mentor || null },
+    ...(extras.roles ? { roles: extras.roles, signoffs: extras.signoffs, observations: extras.observations } : {}),
     answers,
     progress: prog.results.map((r) => r.lesson_id),
     submissions: subs.results.map((s) => ({ id: s.id, module: s.module, reviewer: s.reviewer_name, resubmission: !!s.is_resubmission, emailSent: !!s.email_sent, at: s.created_at, status: s.review_status })),
@@ -248,6 +270,8 @@ async function setProgress(env, user, lessonId, body) {
   if (body.done) {
     await env.DB.prepare('INSERT OR IGNORE INTO progress (user_id, lesson_id, done_at) VALUES (?, ?, ?)').bind(user.id, lessonId, Date.now()).run();
   } else {
+    const blocked = await CL.signedBlock(env, user, lessonId).catch(() => null);
+    if (blocked) return blocked;
     await env.DB.prepare('DELETE FROM progress WHERE user_id = ? AND lesson_id = ?').bind(user.id, lessonId).run();
   }
   return json({ ok: true });
@@ -261,7 +285,12 @@ async function updateProfile(env, user, body) {
   if (!CAMPUSES.includes(campus)) return err('Please choose your campus.');
   if (!(standard >= 1 && standard <= 12)) return err('Please choose a standard from 1 to 12.');
   await env.DB.prepare('UPDATE users SET name = ?, campus = ?, standard = ? WHERE id = ?').bind(name, campus, standard, user.id).run();
-  return json({ user: publicUser({ ...user, name, campus, standard }) });
+  let kind = user.kind || 'teacher';
+  if (body.enroll === true && kind !== 'teacher') { // a mentor or principal who also takes the course
+    kind = 'teacher';
+    await env.DB.prepare("UPDATE users SET kind = 'teacher' WHERE id = ?").bind(user.id).run();
+  }
+  return json({ user: publicUser({ ...user, name, campus, standard, kind }) });
 }
 
 // ---------- submissions ----------
@@ -297,6 +326,12 @@ async function submit(env, user, body) {
   const req = await requiredFor(env, moduleN, user.standard);
   if (!req) return err('Unknown module.', 404);
   { const lk = await lockedResponse(env, user, moduleN); if (lk) return lk; }
+  {
+    const open = await CL.unsignedTasks(env, user, moduleN);
+    if (open.length) {
+      return err(`Your mentor teacher still needs to sign off ${open.length} practice task${open.length > 1 ? 's' : ''} in this module before you can submit the capstone: ${open.map((l) => l.id).join(', ')}.`, 409, { unsigned: open });
+    }
+  }
 
   const video = clean(body.videoLink, 600);
   const wentWell = clean(body.wentWell, 5000);
@@ -335,9 +370,12 @@ async function submit(env, user, body) {
   const { reviewer, isRe, prevAt } = await pickReviewer(env, user.id, moduleN);
   const token = randHex(16);
   const base = (env.SITE_URL || 'https://riseteaching.org').replace(/\/$/, '');
+  let summary = {};
+  try { summary = await CL.emailSummary(env, user, req.mod); } catch (e) { console.log('checklist summary failed', e && e.message); }
   const mail = reviewerEmail({
     reviewer, user, mod: req.mod, video, wentWell, wouldChange, feedbackReq, isRe, prevAt, lessons,
     siteUrl: env.SITE_URL || 'riseteaching.org', reviewUrl: `${base}/api/review/${token}`,
+    checklist: summary.checklist, observation: summary.observation,
   });
   const now = Date.now();
   const ins = await env.DB.prepare(
@@ -410,7 +448,7 @@ async function adminOverview(env) {
       `SELECT s.id, s.user_id, s.module, s.reviewer_name, s.is_resubmission, s.paste_count, s.email_sent, s.email_attempts, s.created_at, s.review_status, s.reviewed_at, u.name, u.email, u.campus
        FROM submissions s JOIN users u ON u.id = s.user_id ORDER BY s.id DESC LIMIT 1000`
     ).all(),
-    env.DB.prepare('SELECT id, name, email, campus, standard, created_at FROM users ORDER BY name COLLATE NOCASE').all(),
+    env.DB.prepare("SELECT id, name, email, campus, standard, created_at, mentor_email FROM users WHERE COALESCE(kind, 'teacher') = 'teacher' ORDER BY name COLLATE NOCASE").all(),
     env.DB.prepare('SELECT user_id, lesson_id, done_at FROM progress').all(),
     env.DB.prepare('SELECT user_id, COUNT(*) n, MAX(updated_at) last FROM answers WHERE length(trim(text)) > 0 GROUP BY user_id').all(),
   ]);
@@ -433,7 +471,7 @@ async function adminOverview(env) {
     });
     let un = 1; const ps = passedBy[u.id] || new Set(); while (un < MODULES.length && ps.has(un)) un++;
     un = Math.max(un, overrides[u.id] || 1);
-    return { unlocked: un, manual: overrides[u.id] || 0, id: u.id, name: u.name, email: u.email, campus: u.campus, standard: u.standard, joined: u.created_at, last: lastBy[u.id] || null, answers: ansBy[u.id] || 0, modules };
+    return { mentor: u.mentor_email || null, unlocked: un, manual: overrides[u.id] || 0, id: u.id, name: u.name, email: u.email, campus: u.campus, standard: u.standard, joined: u.created_at, last: lastBy[u.id] || null, answers: ansBy[u.id] || 0, modules };
   });
 
   const reviewers = {};
@@ -692,7 +730,7 @@ async function handle(req, env) {
     if (origin && new URL(origin).host !== url.host) return err('Forbidden', 403);
   }
   let body = {};
-  if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
+  if ((method === 'POST' || method === 'PUT' || method === 'PATCH') && !(req.headers.get('content-type') || '').startsWith('image/')) {
     try { body = await req.json(); } catch { body = {}; }
   }
 
@@ -713,6 +751,22 @@ async function handle(req, env) {
   if (path === '/api/paste' && method === 'POST') return logPaste(env, user, body);
   if (path === '/api/submit' && method === 'POST') return submit(env, user, body);
 
+  // ----- digital checklist -----
+  if (path === '/api/mentor' && method === 'PUT') return CL.setMentor(env, user, body);
+  if (path === '/api/mentor/remind' && method === 'POST') return CL.nudgeMentor(env, user);
+  if (path === '/api/mentor/mentees' && method === 'GET') return CL.mentorMentees(env, user);
+  let c;
+  if ((c = path.match(/^\/api\/mentor\/mentee\/(\d+)$/)) && method === 'GET') return CL.mentorMentee(env, user, parseInt(c[1], 10));
+  if ((c = path.match(/^\/api\/mentor\/signoff\/(\d+)\/(\d\.\d)$/)) && method === 'PUT') return CL.mentorSign(env, user, parseInt(c[1], 10), c[2], body);
+  if (path === '/api/principal/overview' && method === 'GET') return CL.principalOverview(env, user);
+  if ((c = path.match(/^\/api\/principal\/teacher\/(\d+)$/)) && method === 'GET') return CL.principalTeacher(env, user, parseInt(c[1], 10));
+  if ((c = path.match(/^\/api\/principal\/observation\/(\d+)\/(\d)$/)) && method === 'PUT') return CL.principalSaveObservation(env, user, parseInt(c[1], 10), parseInt(c[2], 10), body);
+  if ((c = path.match(/^\/api\/principal\/photo\/(\d+)\/(\d)$/)) && method === 'POST') return CL.principalUploadPhoto(req, env, user, parseInt(c[1], 10), parseInt(c[2], 10));
+  if ((c = path.match(/^\/api\/principal\/photo\/(\d+)$/))) {
+    if (method === 'GET') return CL.principalGetPhoto(env, user, parseInt(c[1], 10));
+    if (method === 'DELETE') return CL.principalDeletePhoto(env, user, parseInt(c[1], 10));
+  }
+
   let m;
   if ((m = path.match(/^\/api\/answers\/([\w.\-]+)$/)) && method === 'PUT') return saveAnswer(env, user, m[1], body);
   if ((m = path.match(/^\/api\/progress\/([\w.\-]+)$/)) && method === 'PUT') return setProgress(env, user, m[1], body);
@@ -731,6 +785,10 @@ async function handle(req, env) {
     if (path === '/api/admin/content-revert' && method === 'POST') return adminContentRevert(env, user, body);
     if (path === '/api/admin/content-history' && method === 'GET') return adminContentHistory(env, url.searchParams.get('key') || '');
     if ((m = path.match(/^\/api\/admin\/content-version\/(\d+)$/)) && method === 'GET') return adminContentVersion(env, parseInt(m[1], 10));
+    if (path === '/api/admin/principals' && method === 'GET') return CL.adminPrincipals(env);
+    if (path === '/api/admin/principals' && method === 'POST') return CL.adminPrincipalAdd(env, body);
+    if ((m = path.match(/^\/api\/admin\/principals\/(\d+)$/)) && method === 'POST') return CL.adminPrincipalUpdate(env, parseInt(m[1], 10), body);
+    if ((m = path.match(/^\/api\/admin\/principals\/(\d+)$/)) && method === 'DELETE') return CL.adminPrincipalDelete(env, parseInt(m[1], 10));
     if (path === '/api/admin/export.csv' && method === 'GET') return adminCsv(env);
     if ((m = path.match(/^\/api\/admin\/submission\/(\d+)$/)) && method === 'GET') return adminSubmission(env, parseInt(m[1], 10));
     if ((m = path.match(/^\/api\/admin\/status\/(\d+)$/)) && method === 'POST') return adminSetStatus(env, parseInt(m[1], 10), body);

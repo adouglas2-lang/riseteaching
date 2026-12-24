@@ -7,7 +7,8 @@
     "dev": "wrangler dev --var DEV:1",
     "db:local": "wrangler d1 execute riseteaching --local --file=schema.sql",
     "db:remote": "wrangler d1 execute riseteaching --remote --file=schema.sql",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "test:checklist": "node scripts/smoke-test-checklist.mjs"
   },
   "devDependencies": {
     "cheerio": "^1.2.0",

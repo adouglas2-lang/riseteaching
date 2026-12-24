@@ -24,3 +24,11 @@ export const LINKS = {
 };
 
 export const SENDER_SIGNATURE = 'Alex';
+
+// Lessons that have no practice task, so there is nothing for a mentor teacher to sign off.
+// (Keep in step with NO_TASK in public/app.js.)
+export const NO_TASK_LESSONS = ['1.5', '7.1'];
+
+// Photos of a principal's handwritten notes: the page shrinks each one first; this is the server-side ceiling.
+export const MAX_PHOTO_BYTES = 1_400_000;
+export const MAX_PHOTOS_PER_OBSERVATION = 8;
