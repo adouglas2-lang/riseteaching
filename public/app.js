@@ -34,11 +34,44 @@ async function loadState() {
   } catch { S.user = null; S.answers = {}; S.pasted = {}; S.progress = new Set(); S.subs = []; S.upto = 99; }
 }
 
+// ---------- content loading (original text + admin edits) ----------
+let BASE = null; // the original course text, before admin edits
+function prepareContent(c) {
+  for (const m of c.modules) for (const l of m.lessons) {
+    l.questions = (l.questions || []).map((q, i) => ({ ...q, id: `${l.id}-${i + 1}` }));
+    if (l.html) l.html = l.html.replace(/<!--Q:([\d,]+)-->/g, (_, list) => `<!--Q:${list.split(',').map((n) => `${l.id}-${+n + 1}`).join(',')}-->`);
+  }
+  return c;
+}
+function applyOverrides(c, ov) {
+  for (const [key, v] of Object.entries(ov || {})) {
+    let m;
+    if (key === 'home') c.home = v.html;
+    else if ((m = key.match(/^m:(\d):(intro|capstone)$/))) {
+      const mo = c.modules.find((x) => x.n === +m[1]); if (!mo) continue;
+      if (m[2] === 'intro') { mo.introHtml = v.html; if (v.title) mo.title = v.title; } else mo.capstoneHtml = v.html;
+    } else if ((m = key.match(/^l:(\d\.\d)$/))) {
+      const l = c.modules.flatMap((x) => x.lessons).find((x) => x.id === m[1]); if (!l) continue;
+      l.html = v.html; if (v.title) l.title = v.title; if ('note' in v) l.note = v.note || undefined;
+      if (Array.isArray(v.questions)) l.questions = v.questions;
+    }
+  }
+  return c;
+}
+async function loadContent() {
+  const [c, o] = await Promise.all([
+    fetch('/content.json').then((r) => r.json()),
+    fetch('/api/content', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : { overrides: {} })).catch(() => ({ overrides: {} })),
+  ]);
+  BASE = prepareContent(c);
+  C = applyOverrides(JSON.parse(JSON.stringify(BASE)), o.overrides || {});
+}
+
 // ---------- content helpers ----------
 const mod = (n) => C.modules.find((m) => m.n === +n);
 const allLessons = () => C.modules.flatMap((m) => m.lessons.map((l) => ({ ...l, mod: m })));
 const lessonById = (id) => allLessons().find((l) => l.id === id);
-const qid = (l, i) => `${l.id}-${i + 1}`;
+const qid = (l, i) => l.questions[i].id;
 const needed = (l) => !l.req || !S.user || S.user.standard >= l.req;
 const hasQs = (l) => l.questions && l.questions.length > 0;
 function answeredCount(l) {
@@ -46,6 +79,8 @@ function answeredCount(l) {
 }
 function moduleLessons(m) { return m.lessons.filter(needed); }
 function moduleDone(m) { return moduleLessons(m).filter((l) => S.progress.has(l.id)).length; }
+
+const editLink = (key) => (S.user && S.user.admin ? `<p class="editbar"><a class="btn secondary" href="#/edit/${key.replace(/:/g, '/')}">✏ Edit this page</a></p>` : '');
 
 // ---------- module gating ----------
 const isLocked = (n) => !!S.user && n > S.upto;
@@ -108,6 +143,7 @@ async function route() {
   if (r === '/me') return viewMe();
   if (r === '/admin') return viewAdmin();
   if ((m = r.match(/^\/admin\/s\/(\d+)$/))) return viewAdminSub(+m[1]);
+  if ((m = r.match(/^\/edit\/(home|m\/[1-7]\/(?:intro|capstone)|l\/\d\.\d)$/))) return viewEdit(m[1].replace(/\//g, ':').replace(/^l:/, 'l:'));
   if ((m = r.match(/^\/m\/(\d)$/))) return viewModule(+m[1]);
   if ((m = r.match(/^\/l\/(\d\.\d)$/))) return viewLesson(m[1]);
   if ((m = r.match(/^\/c\/(\d)$/))) return viewCapstone(+m[1]);
@@ -137,6 +173,7 @@ function viewHome() {
   } else {
     h += `<div class="card"><h2>Start here</h2><p>Create a free account with your email to save your answers to the reflection questions and send your work to your reviewer. You can read every lesson without signing in.</p><p><a class="btn" href="#/signin">Sign in or create an account</a></p></div>`;
   }
+  h = editLink('home') + h;
   h += `<div class="prose">${C.home || ''}</div>`;
   setMain(h, 'Home');
   hookEmbeds();
@@ -147,7 +184,7 @@ function viewModule(n) {
   const m = mod(n);
   if (!m) return setMain('<h1>Module not found</h1>');
   if (isLocked(m.n)) return lockedView(m.n);
-  let h = `<p class="crumb">Module ${m.n}</p><h1>${esc(m.title)}</h1><div class="prose">${m.introHtml || ''}</div>`;
+  let h = editLink('m:' + m.n + ':intro') + `<p class="crumb">Module ${m.n}</p><h1>${esc(m.title)}</h1><div class="prose">${m.introHtml || ''}</div>`;
   h += `<div class="card"><h2>Lessons</h2><ol style="padding-left:1.2em">`;
   for (const l of m.lessons) {
     h += `<li><a href="#/l/${l.id}">${esc(l.id)} ${esc(l.title)}</a>${S.progress.has(l.id) ? ' <span class="pill ok">complete</span>' : ''}${needed(l) ? '' : ' <span class="small">(not required for your standard)</span>'}</li>`;
@@ -251,12 +288,20 @@ function viewLesson(id) {
   let body = l.html || '';
   if (hasQs(l)) {
     const nums = qNumbers(l);
-    body = body.replace(/<!--Q:([\d,]+)-->/g, (_, list) => `<div class="qinline">${questionBlock(l, list.split(',').map(Number), nums)}</div>`);
+    const where = Object.fromEntries(l.questions.map((q, i) => [q.id, i]));
+    const placed = new Set();
+    body = body.replace(/<!--Q:([^>]*?)-->/g, (_, list) => {
+      const is = list.split(',').map((x) => where[x.trim()]).filter((i) => i !== undefined);
+      is.forEach((i) => placed.add(i));
+      return is.length ? `<div class="qinline">${questionBlock(l, is, nums)}</div>` : '';
+    });
+    const rest = l.questions.map((_, i) => i).filter((i) => !placed.has(i));
+    if (rest.length) body += `<div class="qinline">${questionBlock(l, rest, nums)}</div>`;
   }
   const list = allLessons();
   const idx = list.findIndex((x) => x.id === id);
   const prev = list[idx - 1], next = list[idx + 1];
-  let h = `<p class="crumb"><a href="#/m/${m.n}">Module ${m.n}: ${esc(m.title)}</a></p><h1>${esc(l.id)} ${esc(l.title)}</h1>`;
+  let h = editLink('l:' + l.id) + `<p class="crumb"><a href="#/m/${m.n}">Module ${m.n}: ${esc(m.title)}</a></p><h1>${esc(l.id)} ${esc(l.title)}</h1>`;
   if (l.note) h += `<div class="notice">${esc(l.note)}${S.user && !needed(l) ? ' <strong>Based on the standard in your profile, this lesson is not required for you.</strong>' : ''}</div>`;
   if (hasQs(l)) h += S.user
     ? '<div class="notice">Questions appear throughout this lesson, each one right after the part it asks about. Write every answer in your own words. <strong>You may not use AI</strong> to answer them. Your answers save automatically as you type.</div>'
@@ -280,7 +325,7 @@ function viewCapstone(n) {
   const m = mod(n);
   if (!m) return setMain('<h1>Module not found</h1>');
   if (isLocked(m.n)) return lockedView(m.n);
-  let h = `<p class="crumb"><a href="#/m/${m.n}">Module ${m.n}: ${esc(m.title)}</a></p><h1>Capstone Demonstration</h1><div class="prose">${m.capstoneHtml || ''}</div>`;
+  let h = editLink('m:' + m.n + ':capstone') + `<p class="crumb"><a href="#/m/${m.n}">Module ${m.n}: ${esc(m.title)}</a></p><h1>Capstone Demonstration</h1><div class="prose">${m.capstoneHtml || ''}</div>`;
   h += `<div class="card" id="submitCard"><h2>Submit Module ${m.n} for review</h2>${submitInner(m)}</div>`;
   setMain(h, `Module ${m.n} capstone`);
   hookEmbeds();
@@ -546,13 +591,190 @@ async function viewAdminSub(id) {
   } catch (ex) { setMain(`<p><a href="#/admin">← Back</a></p><p class="err">${esc(ex.message)}</p>`); }
 }
 
+
+// ---------- page editor (admin) ----------
+const keyRoute = (key) => (key === 'home' ? '#/edit/home' : '#/edit/' + key.replace(/:/g, '/'));
+function editInfo(key, from) {
+  const cc = from || C;
+  const modOf = (n) => cc.modules.find((x) => x.n === +n);
+  let m;
+  if (key === 'home') return { label: 'Home page', html: cc.home || '', back: '#/' };
+  if ((m = key.match(/^m:(\d):(intro|capstone)$/))) {
+    const mo = modOf(m[1]);
+    return m[2] === 'intro'
+      ? { label: `Module ${m[1]} introduction`, html: mo.introHtml || '', title: mo.title, back: `#/m/${m[1]}` }
+      : { label: `Module ${m[1]} capstone page`, html: mo.capstoneHtml || '', back: `#/c/${m[1]}` };
+  }
+  m = key.match(/^l:(\d\.\d)$/);
+  const l = cc.modules.flatMap((x) => x.lessons).find((x) => x.id === m[1]);
+  return { label: `Lesson ${l.id}`, html: l.html || '', title: l.title, note: l.note || '', questions: l.questions || [], lid: l.id, back: `#/l/${l.id}` };
+}
+const qeHtml = (q) => `<div class="qedit" contenteditable="false" data-id="${esc(q.id)}">
+<div class="qe-head"><b>Reflection question</b><span class="qe-btns"><button type="button" data-act="up" title="Move up">▲</button><button type="button" data-act="down" title="Move down">▼</button><button type="button" data-act="del" title="Delete this question">Delete</button></span></div>
+<label>Question<textarea class="qe-t" rows="2">${esc(q.t || '')}</textarea></label>
+<details${q.g || q.pre || q.k ? ' open' : ''}><summary>More options</summary>
+<label>Heading shared by a run of sub-questions (optional)<input class="qe-g" value="${esc(q.g || '')}"></label>
+<label>Note shown above the question (optional)<textarea class="qe-pre" rows="2">${esc(q.pre || '')}</textarea></label>
+<label>Answer type<select class="qe-k"><option value="">Written answer</option><option value="s"${q.k === 's' ? ' selected' : ''}>Rating from 1 to 5</option></select></label></details></div>`;
+function toEditorHtml(html, questions, appendRest) {
+  const byId = Object.fromEntries(questions.map((q) => [q.id, q]));
+  const placed = new Set();
+  let out = html.replace(/<!--Q:([^>]*?)-->/g, (_, list) => list.split(',').map((x) => x.trim()).filter((id) => byId[id] && !placed.has(id)).map((id) => { placed.add(id); return qeHtml(byId[id]); }).join(''));
+  if (appendRest) out += questions.filter((q) => !placed.has(q.id)).map(qeHtml).join('');
+  return out;
+}
+function readEditor(root) {
+  const live = [...root.querySelectorAll('.qedit')];
+  const clone = root.cloneNode(true);
+  const cl = [...clone.querySelectorAll('.qedit')];
+  const questions = live.map((el, i) => {
+    const q = { id: el.dataset.id, t: el.querySelector('.qe-t').value.trim() };
+    const g = el.querySelector('.qe-g').value.trim(), pre = el.querySelector('.qe-pre').value.trim();
+    if (g) q.g = g;
+    if (pre) q.pre = pre;
+    if (el.querySelector('.qe-k').value === 's') q.k = 's';
+    cl[i].replaceWith(document.createComment('Q:' + q.id));
+    return q;
+  });
+  clone.removeAttribute('contenteditable'); clone.removeAttribute('id'); clone.removeAttribute('class');
+  let html = clone.innerHTML;
+  for (let prev = ''; prev !== html;) { prev = html; html = html.replace(/(<!--Q:[^>]*?)-->\s*<!--Q:/g, '$1,'); }
+  return { html: html.trim(), questions };
+}
+async function viewEdit(key) {
+  if (!S.user || !S.user.admin) { setMain('<h1>Not available</h1>'); return; }
+  const info = editInfo(key);
+  const isLesson = key.startsWith('l:');
+  const tool = (cmd, label, title, extra = '') => `<button type="button" data-cmd="${cmd}" ${extra} title="${title}">${label}</button>`;
+  setMain(`<p><a href="${info.back}">← Back to the page without saving</a></p><h1>Editing: ${esc(info.label)}</h1>
+${info.title != null ? `<label class="edl">Title<input id="edTitle" value="${esc(info.title)}" maxlength="160"></label>` : ''}
+${isLesson ? `<label class="edl">Notice shown at the top of the lesson (optional)<textarea id="edNote" rows="2">${esc(info.note)}</textarea></label>` : ''}
+<div class="edtool" id="edTool">
+${tool('bold', '<b>B</b>', 'Bold')}${tool('italic', '<i>I</i>', 'Italic')}${tool('h3', 'Heading', 'Turn the paragraph into a heading')}${tool('p', 'Paragraph', 'Turn into a normal paragraph')}${tool('ul', '• List', 'Bulleted list')}${tool('ol', '1. List', 'Numbered list')}${tool('link', 'Link', 'Add a link to the selected text')}${tool('unlink', 'Unlink', 'Remove link')}${tool('image', 'Image', 'Insert an image from a web address')}${tool('video', 'YouTube video', 'Insert a YouTube video')}${tool('undo', '↶', 'Undo')}${tool('redo', '↷', 'Redo')}
+${isLesson ? tool('question', '＋ Reflection question', 'Add a question after the paragraph you are in', 'class="addq"') : ''}${tool('source', '&lt;/&gt; HTML', 'Edit the page source')}
+</div>
+<div id="ed" class="prose edarea" contenteditable="true" spellcheck="true"></div>
+<textarea id="edSrc" class="edsrc" hidden spellcheck="false"></textarea>
+<div class="edfoot"><button class="btn" id="edSave">Save changes</button> <a class="btn secondary" href="${info.back}">Cancel</a>
+ <span class="edmore"><select id="edHist" aria-label="Earlier versions"><option value="">Earlier versions…</option></select> <button class="link-btn" id="edRevert">Remove all my edits to this page</button></span></div>
+<p id="edErr" class="err" role="alert" hidden></p>
+<p class="small">${isLesson ? 'Reflection questions appear as boxes inside the text. Use ▲ ▼ on a box to move it to another spot, Delete to remove it, and "＋ Reflection question" to add one. Teachers\' answers stay saved even if a question is moved or edited. ' : ''}Saved changes go live right away for everyone. Every save is kept so you can go back to an earlier version.</p>`, 'Edit ' + info.label);
+  const ed = $('#ed'), src = $('#edSrc');
+  let srcMode = false, qSnap = info.questions || [];
+  try { document.execCommand('defaultParagraphSeparator', false, 'p'); document.execCommand('styleWithCSS', false, false); } catch { /* ignore */ }
+  ed.innerHTML = toEditorHtml(info.html, info.questions || [], true);
+
+  const topBlock = () => {
+    const sel = getSelection();
+    let n = sel && sel.anchorNode;
+    while (n && n.parentNode !== ed) n = n.parentNode;
+    return n && ed.contains(n) ? n : null;
+  };
+  const ytId = (u) => { const m = String(u).match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/); return m ? m[1] : (/^[\w-]{11}$/.test(u.trim()) ? u.trim() : null); };
+  const fixUrl = (u) => (/^(https?:|mailto:|#|\/)/i.test(u) ? u : 'https://' + u);
+  function run(cmd) {
+    ed.focus();
+    switch (cmd) {
+      case 'bold': case 'italic': case 'undo': case 'redo': document.execCommand(cmd); break;
+      case 'h3': document.execCommand('formatBlock', false, 'h3'); break;
+      case 'p': document.execCommand('formatBlock', false, 'p'); break;
+      case 'ul': document.execCommand('insertUnorderedList'); break;
+      case 'ol': document.execCommand('insertOrderedList'); break;
+      case 'unlink': document.execCommand('unlink'); break;
+      case 'link': { const u = prompt('Web address for the link (for example https://example.com):'); if (u) document.execCommand('createLink', false, fixUrl(u.trim())); break; }
+      case 'image': { const u = prompt('Web address of the image (it must start with https://):'); if (u) document.execCommand('insertImage', false, fixUrl(u.trim())); break; }
+      case 'video': {
+        const id = ytId(prompt('Paste the YouTube link:') || '');
+        if (id) document.execCommand('insertHTML', false, `<iframe src="https://www.youtube-nocookie.com/embed/${id}" title="Lesson video" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p><br></p>`);
+        else if (id === null) alert('That does not look like a YouTube link.');
+        break;
+      }
+      case 'question': {
+        const id = `${info.lid}-x${Math.random().toString(36).slice(2, 7)}`;
+        const tmp = document.createElement('div'); tmp.innerHTML = qeHtml({ id, t: '' });
+        const el = tmp.firstElementChild, b = topBlock();
+        if (b) b.after(el); else ed.append(el);
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.querySelector('.qe-t').focus();
+        break;
+      }
+      case 'source': toggleSource(); break;
+    }
+  }
+  function toggleSource() {
+    srcMode = !srcMode;
+    if (srcMode) {
+      const r = readEditor(ed); qSnap = r.questions; src.value = r.html;
+      ed.hidden = true; src.hidden = false;
+      $('#edTool').classList.add('srcmode');
+      $('#edTool').querySelectorAll('button:not([data-cmd="source"])').forEach((b) => { b.disabled = true; });
+    } else {
+      ed.innerHTML = toEditorHtml(src.value, qSnap, false);
+      ed.hidden = false; src.hidden = true;
+      $('#edTool').classList.remove('srcmode');
+      $('#edTool').querySelectorAll('button').forEach((b) => { b.disabled = false; });
+    }
+  }
+  $('#edTool').addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+  $('#edTool').addEventListener('click', (e) => { const b = e.target.closest('button[data-cmd]'); if (b && !b.disabled) run(b.dataset.cmd); });
+  ed.addEventListener('click', (e) => {
+    const b = e.target.closest('.qe-btns button'); if (!b) return;
+    const el = b.closest('.qedit');
+    if (b.dataset.act === 'up' && el.previousElementSibling) el.previousElementSibling.before(el);
+    else if (b.dataset.act === 'down' && el.nextElementSibling) el.nextElementSibling.after(el);
+    else if (b.dataset.act === 'del' && confirm('Delete this question? Teachers\' earlier answers to it stay on file, but it will no longer be asked.')) el.remove();
+    if (b.dataset.act !== 'del') el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+  // keep stray pasted formatting out: paste as plain text unless it is already clean
+  ed.addEventListener('paste', (e) => {
+    if (e.target.closest && e.target.closest('.qedit')) return;
+    const t = e.clipboardData && e.clipboardData.getData('text/plain');
+    if (t != null) { e.preventDefault(); document.execCommand('insertText', false, t); }
+  });
+
+  // history
+  const showVersion = (v) => {
+    const from = v || null;
+    const base = editInfo(key, BASE);
+    const val = from || { html: base.html, title: base.title, note: base.note, questions: base.questions };
+    if ($('#edTitle')) $('#edTitle').value = val.title != null ? val.title : (base.title || '');
+    if ($('#edNote')) $('#edNote').value = val.note || '';
+    if (srcMode) toggleSource();
+    ed.innerHTML = toEditorHtml(val.html || '', val.questions || [], true);
+  };
+  try {
+    const h = await api('/admin/content-history?key=' + encodeURIComponent(key));
+    $('#edHist').innerHTML = '<option value="">Earlier versions…</option>' + h.versions.map((v) => `<option value="${v.id}">${esc(fmtD(v.saved_at))}${v.original ? ' (back to original)' : ''}</option>`).join('');
+  } catch { /* ignore */ }
+  $('#edHist').onchange = async (e) => {
+    if (!e.target.value) return;
+    if (!confirm('Load that version into the editor? Nothing changes for teachers until you press Save.')) { e.target.value = ''; return; }
+    try { const r = await api('/admin/content-version/' + e.target.value); showVersion(r.value); } catch (ex) { alert(ex.message); }
+    e.target.value = '';
+  };
+  $('#edRevert').onclick = async () => {
+    if (!confirm('Remove ALL edits to this page and go back to the original text? (The saved versions stay in the history list.)')) return;
+    try { await api('/admin/content-revert', { method: 'POST', body: { key } }); await loadContent(); renderChrome(); location.hash = info.back; } catch (ex) { alert(ex.message); }
+  };
+  $('#edSave').onclick = async () => {
+    const err = $('#edErr'); err.hidden = true;
+    if (srcMode) toggleSource();
+    const r = readEditor(ed);
+    if (r.questions.some((q) => !q.t)) { err.textContent = 'Every reflection question needs some text. Fill in or delete the empty one.'; err.hidden = false; return; }
+    const btn = $('#edSave'); btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+      await api('/admin/content', { method: 'POST', body: { key, html: r.html, title: $('#edTitle') ? $('#edTitle').value : undefined, note: $('#edNote') ? $('#edNote').value : undefined, questions: isLesson ? r.questions : undefined } });
+      await loadContent(); renderChrome();
+      location.hash = info.back;
+    } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; btn.textContent = 'Save changes'; }
+  };
+}
+
 function hookEmbeds() { /* embeds are plain iframes written at build time */ }
 
 // ---------- start ----------
 (async () => {
   try {
-    const [c] = await Promise.all([fetch('/content.json').then((r) => r.json()), loadState()]);
-    C = c;
+    await Promise.all([loadContent(), loadState()]);
   } catch (e) {
     setMain('<h1>We could not load the course</h1><p>Please check your connection and reload the page.</p>');
     return;

@@ -171,3 +171,22 @@ td select{margin-top:4px}
 tr.out td{opacity:.6}
 .link-btn:disabled{opacity:.3;cursor:default}
 .modcard.locked{opacity:.65;background:#f3f1ea}
+
+.editbar{margin:0 0 10px}.editbar .btn{padding:4px 12px;font-size:.88rem}
+.edl{display:block;font-weight:600;margin:10px 0}
+.edl input,.edl textarea{display:block;width:100%;font:inherit;font-weight:400;padding:6px 8px;border:1px solid var(--line);border-radius:6px;margin-top:4px}
+.edtool{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:4px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px;margin:12px 0 8px}
+.edtool button{font:inherit;font-size:.88rem;padding:4px 10px;border:1px solid var(--line);background:#f7f5ee;border-radius:6px;cursor:pointer}
+.edtool button:hover:not(:disabled){border-color:var(--teal)}.edtool button:disabled{opacity:.4;cursor:default}
+.edtool .addq{background:var(--amber-l);border-color:#e0b25a}
+.edarea{min-height:320px;border:1px solid var(--line);border-radius:8px;padding:14px 18px;background:#fff;outline:none}
+.edarea:focus{border-color:var(--teal);box-shadow:0 0 0 2px #0f5c6322}
+.edarea iframe,.edarea img{pointer-events:none}
+.edsrc{width:100%;min-height:420px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:10px;border:1px solid var(--line);border-radius:8px}
+.qedit{border-left:4px solid #e0b25a;background:#fffaf0;border-radius:6px;padding:10px 14px;margin:14px 0;font-family:system-ui,sans-serif;font-size:.95rem}
+.qedit label{display:block;font-weight:600;margin:8px 0 0;font-size:.88rem}
+.qedit textarea,.qedit input,.qedit select{display:block;width:100%;font:inherit;font-weight:400;padding:6px 8px;border:1px solid var(--line);border-radius:6px;margin-top:3px;background:#fff}
+.qe-head{display:flex;justify-content:space-between;align-items:center}
+.qe-btns button{font:inherit;font-size:.82rem;margin-left:4px;padding:2px 9px;border:1px solid var(--line);background:#fff;border-radius:6px;cursor:pointer}
+.edfoot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0}
+.edmore{margin-left:auto;display:flex;gap:10px;align-items:center}.edmore select{font:inherit;font-size:.9rem;padding:4px 8px;border:1px solid var(--line);border-radius:6px}

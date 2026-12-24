@@ -35,18 +35,52 @@ function normEmail(e) {
 const clean = (s, max) => String(s ?? '').replace(/\u0000/g, '').trim().slice(0, max);
 
 // ---------- question bank ----------
-const MODULES = QUESTIONS.modules;
-const qid = (lesson, i) => `${lesson.id}-${i + 1}`;
+// The original questions (content/questions.json) get stable ids "<lesson>-<n>". An admin edit of a lesson
+// (stored in content_overrides) replaces that lesson's questions; their ids stay stable so saved answers keep matching.
+const MODULES = QUESTIONS.modules.map((m) => ({
+  ...m,
+  lessons: m.lessons.map((l) => ({ ...l, questions: l.questions.map((q, i) => ({ ...q, id: `${l.id}-${i + 1}` })) })),
+}));
 const ALL_QIDS = new Set();
-for (const m of MODULES) for (const l of m.lessons) l.questions.forEach((_, i) => ALL_QIDS.add(qid(l, i)));
+for (const m of MODULES) for (const l of m.lessons) l.questions.forEach((q) => ALL_QIDS.add(q.id));
 
-function requiredFor(moduleN, standard) {
-  const m = MODULES.find((x) => x.n === moduleN);
+// Modules with admin edits to titles and questions applied.
+async function effectiveModules(env) {
+  const rows = (await env.DB.prepare(
+    "SELECT key, json_extract(value, '$.title') title, json_extract(value, '$.questions') qs FROM content_overrides WHERE key LIKE 'l:%' OR key LIKE 'm:%:intro'"
+  ).all()).results;
+  const by = Object.fromEntries(rows.map((r) => [r.key, r]));
+  return MODULES.map((m) => {
+    const mo = by[`m:${m.n}:intro`];
+    return {
+      ...m,
+      title: (mo && mo.title) || m.title,
+      lessons: m.lessons.map((l) => {
+        const lo = by['l:' + l.id];
+        if (!lo) return l;
+        let qs = l.questions;
+        try { if (lo.qs) qs = JSON.parse(lo.qs); } catch { /* keep original */ }
+        return { ...l, title: lo.title || l.title, questions: qs };
+      }),
+    };
+  });
+}
+async function questionExists(env, id) {
+  const cut = id.lastIndexOf('-');
+  const lid = cut > 0 ? id.slice(0, cut) : '';
+  if (!/^\d\.\d$/.test(lid)) return false;
+  const row = await env.DB.prepare("SELECT json_extract(value, '$.questions') qs FROM content_overrides WHERE key = ?").bind('l:' + lid).first();
+  if (row && row.qs) { try { return JSON.parse(row.qs).some((q) => q.id === id); } catch { /* fall through */ } }
+  return ALL_QIDS.has(id);
+}
+
+async function requiredFor(env, moduleN, standard) {
+  const m = (await effectiveModules(env)).find((x) => x.n === moduleN);
   if (!m) return null;
   const out = [];
   for (const l of m.lessons) {
     if (l.req && standard < l.req) continue; // lesson only for higher standards
-    l.questions.forEach((q, i) => out.push({ id: qid(l, i), lesson: l, q }));
+    for (const q of l.questions) out.push({ id: q.id, lesson: l, q });
   }
   return { mod: m, items: out };
 }
@@ -185,7 +219,7 @@ async function getState(env, user) {
 }
 
 async function saveAnswer(env, user, id, body) {
-  if (!ALL_QIDS.has(id)) return err('Unknown question.', 404);
+  if (!(await questionExists(env, id))) return err('Unknown question.', 404);
   { const lk = await lockedResponse(env, user, moduleOfId(id)); if (lk) return lk; }
   const text = String(body.text ?? '').replace(/\u0000/g, '');
   if (text.length > MAX_ANSWER) return err('That answer is too long.');
@@ -198,7 +232,7 @@ async function saveAnswer(env, user, id, body) {
 
 async function logPaste(env, user, body) {
   const id = String(body.qid || '');
-  if (!ALL_QIDS.has(id)) return err('Unknown question.', 404);
+  if (!(await questionExists(env, id))) return err('Unknown question.', 404);
   const day = await env.DB.prepare('SELECT COUNT(*) n FROM paste_events WHERE user_id = ? AND at > ?').bind(user.id, Date.now() - 86400e3).first();
   if (day.n >= 400) return json({ ok: true });
   const chars = Math.max(0, Math.min(parseInt(body.chars, 10) || 0, 1e6));
@@ -260,7 +294,7 @@ async function pickReviewer(env, userId, moduleN) {
 
 async function submit(env, user, body) {
   const moduleN = parseInt(body.module, 10);
-  const req = requiredFor(moduleN, user.standard);
+  const req = await requiredFor(env, moduleN, user.standard);
   if (!req) return err('Unknown module.', 404);
   { const lk = await lockedResponse(env, user, moduleN); if (lk) return lk; }
 
@@ -289,8 +323,8 @@ async function submit(env, user, body) {
   const lessons = [];
   for (const l of req.mod.lessons) {
     if (l.req && user.standard < l.req) continue;
-    const items = l.questions.map((q, i) => {
-      const id = qid(l, i);
+    const items = l.questions.map((q) => {
+      const id = q.id;
       const p = pastesBy[id];
       return { id, q: (q.g ? q.g + ' — ' : '') + q.t, a: answers[id] || '', pastes: p ? p.n : 0, pasteChars: p ? p.chars : 0, pasteSample: p ? p.sample : '' };
     });
@@ -407,7 +441,7 @@ async function adminOverview(env) {
     const r = (reviewers[x.reviewer_name] ||= { name: x.reviewer_name, pending: 0, passed: 0, revise: 0, total: 0 });
     r[x.review_status] = (r[x.review_status] || 0) + 1; r.total++;
   }
-  const modNames = MODULES.map((m) => ({ n: m.n, title: m.title }));
+  const modNames = (await effectiveModules(env)).map((m) => ({ n: m.n, title: m.title }));
   return json({ users: users.results.length, submissions: subs.results, teachers, reviewers: Object.values(reviewers), modules: modNames, activeReviewers: (await getReviewers(env)).filter((r) => r.active).map((r) => r.name) });
 }
 
@@ -441,7 +475,7 @@ async function adminReassign(env, id, body) {
   ).bind(id).first();
   if (!s) return err('Not found', 404);
   if (s.reviewer_email.toLowerCase() === to.email.toLowerCase()) return err(`Already assigned to ${to.name}.`);
-  const mod = MODULES.find((m) => m.n === s.module);
+  const mod = (await effectiveModules(env)).find((m) => m.n === s.module);
   let lessons = [];
   try { lessons = JSON.parse(s.snapshot_json); } catch { /* ignore */ }
   const prev = await env.DB.prepare('SELECT created_at FROM submissions WHERE user_id = ? AND module = ? AND id < ? ORDER BY id DESC LIMIT 1').bind(s.user_id, s.module, id).first();
@@ -549,6 +583,104 @@ async function adminCsv(env) {
   return new Response(lines.join('\r\n'), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="rise-submissions.csv"', 'cache-control': 'no-store' } });
 }
 
+// ---------- editable content (admin) ----------
+const CONTENT_KEY = /^(home|m:[1-7]:(intro|capstone)|l:\d\.\d)$/;
+const EMBED_OK = /^https:\/\/(www\.youtube(-nocookie)?\.com\/embed\/|player\.vimeo\.com\/video\/|drive\.google\.com\/|docs\.google\.com\/)/;
+async function sanitizeHtml(html) {
+  const BAD = new Set(['script', 'style', 'object', 'embed', 'form', 'link', 'meta', 'base', 'frame', 'frameset', 'applet', 'template', 'noscript', 'svg', 'math']);
+  const rw = new HTMLRewriter().on('*', {
+    element(el) {
+      const tag = el.tagName.toLowerCase();
+      if (BAD.has(tag)) { el.remove(); return; }
+      for (const [name, value] of [...el.attributes]) {
+        const n = name.toLowerCase();
+        if (n.startsWith('on') || n === 'srcdoc' || n === 'contenteditable' || n === 'formaction') { el.removeAttribute(name); continue; }
+        if ((n === 'href' || n === 'src' || n === 'xlink:href' || n === 'action') && /^\s*(javascript|vbscript|data):/i.test(value) && !(n === 'src' && /^\s*data:image\/(png|jpe?g|gif|webp);/i.test(value))) el.removeAttribute(name);
+      }
+      if (tag === 'iframe') {
+        const src = el.getAttribute('src') || '';
+        if (!EMBED_OK.test(src)) el.remove();
+        else el.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
+      }
+      if (tag === 'a' && el.getAttribute('target') === '_blank') el.setAttribute('rel', 'noopener noreferrer');
+    },
+  });
+  return (await rw.transform(new Response(html, { headers: { 'content-type': 'text/html' } })).text());
+}
+
+async function publicContent(env) {
+  const rows = (await env.DB.prepare('SELECT key, value, updated_at FROM content_overrides').all()).results;
+  const out = {};
+  for (const r of rows) { try { out[r.key] = JSON.parse(r.value); } catch { /* skip */ } }
+  return json({ overrides: out }, 200, { 'cache-control': 'no-cache' });
+}
+
+async function adminContentSave(env, user, body) {
+  const key = String(body.key || '');
+  if (!CONTENT_KEY.test(key)) return err('Unknown page.');
+  if (key.startsWith('l:') && !MODULES.some((m) => m.lessons.some((l) => l.id === key.slice(2)))) return err('Unknown lesson.', 404);
+  const html = String(body.html ?? '');
+  if (html.length > 400000) return err('That page is too long.');
+  const value = { html: await sanitizeHtml(html) };
+  const title = clean(body.title, 160);
+  if (key.endsWith(':intro') || key.startsWith('l:')) { if (!title) return err('Please enter a title.'); value.title = title; }
+  if (key.startsWith('l:')) {
+    value.note = clean(body.note, 1000);
+    const qs = Array.isArray(body.questions) ? body.questions : [];
+    if (qs.length > 80) return err('Too many questions on one lesson.');
+    const seen = new Set(); value.questions = [];
+    for (const q of qs) {
+      const id = String(q && q.id || '');
+      if (!/^\d\.\d-[\w]{1,24}$/.test(id) || id.slice(0, id.lastIndexOf('-')) !== key.slice(2)) return err('A question has an invalid id.');
+      if (seen.has(id)) return err('Duplicate question id.');
+      seen.add(id);
+      const t = clean(q.t, 2000);
+      if (!t) return err('Every question needs some text.');
+      const o = { id, t };
+      const g = clean(q.g, 500), pre = clean(q.pre, 1500);
+      if (g) o.g = g;
+      if (pre) o.pre = pre;
+      if (q.k === 's') o.k = 's';
+      value.questions.push(o);
+    }
+    value.html = value.html.replace(/<!--Q:([^>]*?)-->/g, (all, list) => {
+      const ids = list.split(',').filter((x) => seen.has(x.trim())).map((x) => x.trim());
+      return ids.length ? `<!--Q:${ids.join(',')}-->` : '';
+    });
+  } else {
+    value.html = value.html.replace(/<!--Q:[^>]*?-->/g, '');
+  }
+  const text = JSON.stringify(value);
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO content_overrides (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by').bind(key, text, now, user.email),
+    env.DB.prepare('INSERT INTO content_history (key, value, saved_at, saved_by) VALUES (?, ?, ?, ?)').bind(key, text, now, user.email),
+    env.DB.prepare('DELETE FROM content_history WHERE key = ? AND id NOT IN (SELECT id FROM content_history WHERE key = ? ORDER BY id DESC LIMIT 40)').bind(key, key),
+  ]);
+  return json({ ok: true, value });
+}
+
+async function adminContentRevert(env, user, body) {
+  const key = String(body.key || '');
+  if (!CONTENT_KEY.test(key)) return err('Unknown page.');
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM content_overrides WHERE key = ?').bind(key),
+    env.DB.prepare('INSERT INTO content_history (key, value, saved_at, saved_by) VALUES (?, NULL, ?, ?)').bind(key, Date.now(), user.email),
+  ]);
+  return json({ ok: true });
+}
+
+async function adminContentHistory(env, key) {
+  if (!CONTENT_KEY.test(key)) return err('Unknown page.');
+  const rows = await env.DB.prepare('SELECT id, saved_at, saved_by, value IS NULL AS original FROM content_history WHERE key = ? ORDER BY id DESC LIMIT 40').bind(key).all();
+  return json({ versions: rows.results });
+}
+async function adminContentVersion(env, id) {
+  const r = await env.DB.prepare('SELECT key, value FROM content_history WHERE id = ?').bind(id).first();
+  if (!r) return err('Not found', 404);
+  return json({ key: r.key, value: r.value ? JSON.parse(r.value) : null });
+}
+
 // ---------- router ----------
 async function handle(req, env) {
   const url = new URL(req.url);
@@ -564,6 +696,7 @@ async function handle(req, env) {
     try { body = await req.json(); } catch { body = {}; }
   }
 
+  if (path === '/api/content' && method === 'GET') return publicContent(env);
   let rv;
   if ((rv = path.match(/^\/api\/review\/([a-f0-9]+)$/)) && (method === 'GET' || method === 'POST')) return reviewLink(env, rv[1], method, url);
   if (path === '/api/auth/start' && method === 'POST') return authStart(env, body);
@@ -594,6 +727,10 @@ async function handle(req, env) {
     if ((m = path.match(/^\/api\/admin\/reviewers\/(\d+)\/move$/)) && method === 'POST') return adminReviewerMove(env, parseInt(m[1], 10), body.dir === 'up' ? 'up' : 'down');
     if ((m = path.match(/^\/api\/admin\/reviewers\/(\d+)$/)) && method === 'POST') return adminReviewerUpdate(env, parseInt(m[1], 10), body);
     if ((m = path.match(/^\/api\/admin\/unlock\/(\d+)$/)) && method === 'POST') return adminUnlock(env, parseInt(m[1], 10), body);
+    if (path === '/api/admin/content' && method === 'POST') return adminContentSave(env, user, body);
+    if (path === '/api/admin/content-revert' && method === 'POST') return adminContentRevert(env, user, body);
+    if (path === '/api/admin/content-history' && method === 'GET') return adminContentHistory(env, url.searchParams.get('key') || '');
+    if ((m = path.match(/^\/api\/admin\/content-version\/(\d+)$/)) && method === 'GET') return adminContentVersion(env, parseInt(m[1], 10));
     if (path === '/api/admin/export.csv' && method === 'GET') return adminCsv(env);
     if ((m = path.match(/^\/api\/admin\/submission\/(\d+)$/)) && method === 'GET') return adminSubmission(env, parseInt(m[1], 10));
     if ((m = path.match(/^\/api\/admin\/status\/(\d+)$/)) && method === 'POST') return adminSetStatus(env, parseInt(m[1], 10), body);

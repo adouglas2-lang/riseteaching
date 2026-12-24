@@ -110,6 +110,35 @@ r = await adm.call('GET', '/api/admin/overview'); const re = r.d.submissions.fin
 r = await t3.call('POST', '/api/admin/reassign/' + id1, { reviewer: first }); ok(r.s === 403, 'reassign is admin only');
 const em = JSON.parse(execSync(`npx wrangler d1 execute riseteaching --local --json --command "SELECT email_html h FROM submissions WHERE id=${id1}"`, { encoding: 'utf8' }))[0].results[0].h;
 ok(em.includes('Hi ' + other) && em.includes('reassigned to you') && em.includes('/api/review/' + tok), 'new reviewer email greets them, says reassigned, keeps review links');
+// ---- editable content ----
+r = await fetch(B + '/api/content'); const oc = await r.json(); ok(r.status === 200 && oc.overrides && Object.keys(oc.overrides).length === 0, 'public content endpoint starts with no edits');
+const q11 = Q.modules[0].lessons.find((l) => l.id === '1.1').questions;
+const lessonBody = { key: 'l:1.1', title: 'Edited title', note: 'A new notice', html: '<p>Hello</p><!--Q:1.1-1,1.1-xnew01--><script>alert(1)</script><p onclick="steal()">tail</p><iframe src="https://evil.example/x"></iframe><iframe src="https://www.youtube-nocookie.com/embed/abcdefghijk"></iframe><a href="javascript:alert(1)">bad</a>', questions: [{ id: '1.1-1', t: q11[0].t }, { id: '1.1-xnew01', t: 'A brand new question?' }] };
+r = await t1.call('POST', '/api/admin/content', lessonBody); ok(r.s === 403, 'teachers cannot edit content');
+r = await adm.call('POST', '/api/admin/content', { ...lessonBody, key: 'nope' }); ok(r.s === 400, 'unknown page key rejected');
+r = await adm.call('POST', '/api/admin/content', { ...lessonBody, questions: [{ id: '1.1-1', t: 'a' }, { id: '1.1-1', t: 'b' }] }); ok(r.s === 400, 'duplicate question ids rejected');
+r = await adm.call('POST', '/api/admin/content', { ...lessonBody, questions: [{ id: '2.1-xnew', t: 'wrong lesson' }] }); ok(r.s === 400, 'question id from another lesson rejected');
+r = await adm.call('POST', '/api/admin/content', { ...lessonBody, questions: [{ id: '1.1-1', t: '' }] }); ok(r.s === 400, 'empty question text rejected');
+r = await adm.call('POST', '/api/admin/content', lessonBody); const sv = r.d.value || {};
+ok(r.s === 200 && sv.html.includes('Hello') && !sv.html.includes('<script') && !sv.html.includes('onclick') && !sv.html.includes('evil.example') && !sv.html.includes('javascript:') && sv.html.includes('youtube-nocookie.com/embed/abcdefghijk') && sv.html.includes('<!--Q:1.1-1,1.1-xnew01-->'), 'lesson saved; scripts, handlers, unknown iframes and javascript: links stripped; question markers kept');
+r = await fetch(B + '/api/content'); const oc2 = await r.json(); ok(oc2.overrides['l:1.1'] && oc2.overrides['l:1.1'].questions.length === 2 && oc2.overrides['l:1.1'].title === 'Edited title', 'edit is public to all pages');
+const t5 = await signup(`t5-${stamp}@example.com`, 'Edit Teacher', 'Other', 3);
+r = await t5.call('PUT', '/api/answers/1.1-xnew01', { text: 'my answer to the new question' }); ok(r.s === 200, 'teacher can answer a newly added question');
+r = await t5.call('PUT', '/api/answers/1.1-2', { text: 'x' }); ok(r.s === 404, 'a deleted question can no longer be answered');
+const ids5 = qids(1, 3).filter((x) => !x.startsWith('1.1-')).concat(['1.1-1']);
+ok(await fill(t5, ids5), 'teacher answers the rest of module 1');
+r = await t5.call('POST', '/api/submit', sub); ok(r.s === 400 && r.d.missing && r.d.missing.length === 0 ? false : (r.s === 200), 'submit works once every current question is answered (new question already answered)');
+r = await adm.call('GET', '/api/admin/overview'); const e5 = r.d.submissions.find((x) => x.email.startsWith('t5-')); r = await adm.call('GET', '/api/admin/submission/' + e5.id);
+const l11 = r.d.lessons.find((l) => l.id === '1.1'); ok(l11 && l11.title === 'Edited title' && l11.items.length === 2 && l11.items[1].q === 'A brand new question?' && l11.items[1].a.includes('new question'), 'submission uses the edited title and questions');
+r = await adm.call('GET', '/api/admin/content-history?key=l:1.1'); ok(r.s === 200 && r.d.versions.length >= 1, 'edit history is kept');
+const vid = r.d.versions[0].id; r = await adm.call('GET', '/api/admin/content-version/' + vid); ok(r.d.value && r.d.value.title === 'Edited title', 'an earlier version can be read back');
+r = await adm.call('POST', '/api/admin/content', { key: 'm:1:intro', html: '<p>Intro</p>' }); ok(r.s === 400, 'module intro needs a title');
+r = await adm.call('POST', '/api/admin/content', { key: 'm:1:intro', title: 'The Active Classroom (edited)', html: '<p>Intro</p><!--Q:1.1-1-->' }); ok(r.s === 200 && !r.d.value.html.includes('Q:'), 'module intro saved; question markers dropped outside lessons');
+r = await adm.call('POST', '/api/admin/content', { key: 'home', html: '<h2>Welcome</h2>' }); ok(r.s === 200, 'home page saved');
+r = await adm.call('POST', '/api/admin/content-revert', { key: 'l:1.1' }); ok(r.s === 200, 'lesson reverted to the original');
+r = await fetch(B + '/api/content'); const oc3 = await r.json(); ok(!oc3.overrides['l:1.1'] && oc3.overrides['m:1:intro'] && oc3.overrides.home, 'revert removes only that page\'s edits');
+r = await t5.call('PUT', '/api/answers/1.1-2', { text: 'back again' }); ok(r.s === 200, 'original questions work again after a revert');
+for (const k of ['m:1:intro', 'home']) await adm.call('POST', '/api/admin/content-revert', { key: k });
 // ---- reviewer rotation management ----
 r = await adm.call('GET', '/api/admin/reviewers'); ok(r.s === 200 && r.d.reviewers.length === 6 && r.d.nextId, 'reviewer list loads with 6 reviewers');
 r = await t3.call('GET', '/api/admin/reviewers'); ok(r.s === 403, 'reviewer management is admin only');
