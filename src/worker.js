@@ -94,7 +94,7 @@ async function requiredFor(env, moduleN, standard) {
 // (or an admin unlocked it by hand). Admins can open everything.
 const LOCK_MSG = (n) => `Module ${n} is locked until your reviewer marks your Module ${n - 1} capstone demonstration as Passed.`;
 async function unlockedUpTo(env, user) {
-  if (ADMIN_EMAILS.includes(user.email)) return MODULES.length;
+  if (ADMIN_EMAILS.includes(user.email) || user.kind === 'viewer') return MODULES.length;
   const [p, u] = await Promise.all([
     env.DB.prepare("SELECT DISTINCT module FROM submissions WHERE user_id = ? AND review_status = 'passed'").bind(user.id).all(),
     env.DB.prepare('SELECT upto FROM unlocks WHERE user_id = ?').bind(user.id).first(),
@@ -124,13 +124,19 @@ async function getUser(req, env) {
     ).bind(h, Date.now()).first()) || null
   );
 }
-const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, campus: u.campus, standard: u.standard, language: u.language || null, kind: u.kind || 'teacher', needsSetup: (u.kind || 'teacher') === 'teacher' && u.profile_confirmed === 0, admin: ADMIN_EMAILS.includes(u.email) });
+const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, campus: u.campus, standard: u.standard, language: u.language || null, kind: u.kind || 'teacher', needsSetup: (u.kind || 'teacher') === 'teacher' && u.profile_confirmed === 0, admin: ADMIN_EMAILS.includes(u.email), viewer: u.kind === 'viewer' });
 
 // ---------- auth ----------
+// A person can sign in with more than one address (email_aliases): the code goes to the address typed, the account is the same.
+async function findUser(env, email) {
+  return (await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first())
+    || (await env.DB.prepare('SELECT u.* FROM email_aliases a JOIN users u ON u.id = a.user_id WHERE a.alias = ?').bind(email).first())
+    || null;
+}
 async function authStart(env, body) {
   const email = normEmail(body.email);
   if (!email) return err('Please enter a valid email address.');
-  const u = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+  const u = await findUser(env, email);
   if (u) return json({ exists: true });
   let invite = null;
   try { invite = await CL.inviteFor(env, email); } catch (e) { console.log('invite lookup failed', e && e.message); }
@@ -146,7 +152,7 @@ async function authCode(req, env, body) {
   const c2 = ip ? await env.DB.prepare('SELECT COUNT(*) n FROM auth_requests WHERE ip = ? AND at > ?').bind(ip, since).first() : { n: 0 };
   if (c1.n >= 5 || c2.n >= 40) return err('Too many code requests. Please wait an hour and try again.', 429);
 
-  const user = await env.DB.prepare('SELECT id, name FROM users WHERE email = ?').bind(email).first();
+  const user = await findUser(env, email);
   let signup = null;
   if (!user) {
     let invite = null;
@@ -194,7 +200,7 @@ async function authVerify(req, env, body) {
   }
   await env.DB.prepare('DELETE FROM codes WHERE email = ?').bind(email).run();
 
-  let user = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
+  let user = await findUser(env, email);
   if (!user) {
     if (!row.signup_json) return err('Please start sign-up again.');
     const s = JSON.parse(row.signup_json);
@@ -298,7 +304,7 @@ async function updateProfile(env, user, body) {
   }
   await env.DB.prepare('UPDATE users SET name = ?, campus = ?, standard = ?, language = ?, profile_confirmed = 1 WHERE id = ?').bind(name, campus, standard, language, user.id).run();
   let kind = user.kind || 'teacher';
-  if (body.enroll === true && kind !== 'teacher') { // a mentor or principal who also takes the course
+  if (body.enroll === true && kind !== 'teacher' && kind !== 'viewer') { // a mentor or principal who also takes the course
     kind = 'teacher';
     await env.DB.prepare("UPDATE users SET kind = 'teacher' WHERE id = ?").bind(user.id).run();
   }
@@ -589,16 +595,31 @@ async function adminOverview(env) {
 
 async function adminSubmission(env, id) {
   const s = await env.DB.prepare(
-    `SELECT s.id, s.module, s.video_link, s.went_well, s.would_change, s.feedback_req, s.is_resubmission, s.reviewer_name, s.reviewer_email, s.paste_count, s.snapshot_json, s.email_sent, s.created_at, s.review_status, s.reviewed_at,
+    `SELECT s.id, s.module, s.video_link, s.went_well, s.would_change, s.feedback_req, s.is_resubmission, s.reviewer_name, s.reviewer_email, s.paste_count, s.snapshot_json, s.email_sent, s.created_at, s.review_status, s.reviewed_at, s.language, s.eval_json, s.eval_comment, s.outcome_at,
             u.id uid, u.name, u.email, u.campus, u.standard
      FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`
   ).bind(id).first();
   if (!s) return err('Not found', 404);
-  const { snapshot_json, ...rest } = s;
-  let lessons = [];
+  const { snapshot_json, eval_json, eval_comment, ...rest } = s;
+  let lessons = [], checks = null;
   try { lessons = JSON.parse(snapshot_json); } catch { /* ignore */ }
+  try { checks = eval_json ? JSON.parse(eval_json) : null; } catch { /* ignore */ }
+  const R = RUBRICS[s.module];
+  const evaluation = {
+    recorded: !!checks, comment: eval_comment || '', sentAt: s.outcome_at || null,
+    rubric: R ? { req: R.req.map((x) => ({ id: x.id, t: x.t, on: !!(checks && checks[x.id]) })), opt: R.opt.map((x) => ({ id: x.id, t: x.t, on: !!(checks && checks[x.id]) })), optMin: R.optMin } : null,
+  };
   const history = await env.DB.prepare('SELECT id, created_at, review_status, reviewer_name FROM submissions WHERE user_id = ? AND module = ? ORDER BY id').bind(s.uid, s.module).all();
-  return json({ submission: rest, lessons, history: history.results });
+  return json({ submission: rest, lessons, history: history.results, evaluation });
+}
+
+// Everything about one teacher for the staff view: profile and every submission, newest module first.
+async function adminTeacher(env, id) {
+  const u = await env.DB.prepare("SELECT * FROM users WHERE id = ? AND COALESCE(kind, 'teacher') = 'teacher'").bind(id).first();
+  if (!u) return err('Not found', 404);
+  const subs = await env.DB.prepare('SELECT id, module, created_at, review_status, reviewed_at, outcome_at, reviewer_name, is_resubmission, language, (eval_json IS NOT NULL) has_eval FROM submissions WHERE user_id = ? ORDER BY module, id').bind(id).all();
+  const upto = await unlockedUpTo(env, u);
+  return json({ teacher: { id: u.id, name: u.name, email: u.email, campus: u.campus, standard: u.standard, language: u.language || null, mentor: u.mentor_email || null, joined: u.created_at, unlocked: upto }, submissions: subs.results });
 }
 
 async function adminSetStatus(env, id, body) {
@@ -890,8 +911,13 @@ async function handle(req, env) {
   if ((m = path.match(/^\/api\/progress\/([\w.\-]+)$/)) && method === 'PUT') return setProgress(env, user, m[1], body);
 
   if (path.startsWith('/api/admin/')) {
-    if (!ADMIN_EMAILS.includes(user.email)) return err('Forbidden', 403);
+    if (!ADMIN_EMAILS.includes(user.email)) {
+      // View-only staff (kind 'viewer') may read, never change.
+      const readOk = user.kind === 'viewer' && method === 'GET' && /^\/api\/admin\/(overview|reviewers|principals|export\.csv|submission\/\d+|teacher\/\d+)$/.test(path);
+      if (!readOk) return err('Forbidden', 403);
+    }
     if (path === '/api/admin/overview' && method === 'GET') return adminOverview(env);
+    if ((m = path.match(/^\/api\/admin\/teacher\/(\d+)$/)) && method === 'GET') return adminTeacher(env, parseInt(m[1], 10));
     if ((m = path.match(/^\/api\/admin\/reassign\/(\d+)$/)) && method === 'POST') return adminReassign(env, parseInt(m[1], 10), body);
     if (path === '/api/admin/reviewers' && method === 'GET') return adminReviewerList(env);
     if (path === '/api/admin/reviewers' && method === 'POST') return adminReviewerAdd(env, body);

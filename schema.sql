@@ -199,3 +199,9 @@ CREATE INDEX IF NOT EXISTS idx_photos_obs ON observation_photos(observation_id);
 
 -- Kavita handles Hindi and English videos.
 UPDATE reviewers SET languages = 'Hindi,English' WHERE lower(name) = 'kavita';
+
+-- Extra sign-in addresses for one account (e.g. a principal who uses two email addresses).
+CREATE TABLE IF NOT EXISTS email_aliases (
+  alias   TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id)
+);

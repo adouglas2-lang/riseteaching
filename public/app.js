@@ -107,9 +107,10 @@ function lockedView(n) {
 function currentRoute() { return (location.hash.replace(/^#/, '') || '/').split('?')[0]; }
 function renderChrome() {
   const route = currentRoute();
+  document.body.classList.toggle('ro', !!(S.user && S.user.viewer));
   const ub = $('#userbox');
   ub.innerHTML = S.user
-    ? `<a class="who" href="#/me">${esc(S.user.name)}</a>${CK.headerLinks()}${S.user.admin ? '<a href="#/admin">Admin</a>' : ''}<button class="link-btn" id="signout">Sign out</button>`
+    ? `<a class="who" href="#/me">${esc(S.user.name)}</a>${CK.headerLinks()}${S.user.admin ? '<a href="#/admin">Admin</a>' : S.user.viewer ? '<a href="#/admin">Staff view</a>' : ''}<button class="link-btn" id="signout">Sign out</button>`
     : `<a class="btn secondary" style="padding:6px 14px" href="#/signin">Sign in</a>`;
   const so = $('#signout');
   if (so) so.onclick = async () => { try { await api('/auth/logout', { method: 'POST', body: {} }); } catch { /* ignore */ } S.user = null; S.answers = {}; S.progress = new Set(); S.subs = []; S.upto = 99; S.mentor = null; S.roles = null; S.signoffs = new Map(); S.obs = new Map(); renderChrome(); location.hash = '#/'; };
@@ -161,6 +162,7 @@ async function route() {
   if (r === '/me') return viewMe();
   if (r === '/admin') return viewAdmin();
   if ((m = r.match(/^\/admin\/s\/(\d+)$/))) return viewAdminSub(+m[1]);
+  if ((m = r.match(/^\/admin\/t\/(\d+)$/))) return viewAdminTeacher(+m[1]);
   if ((m = r.match(/^\/edit\/(home|m\/[1-7]\/(?:intro|capstone)|l\/\d\.\d)$/))) return viewEdit(m[1].replace(/\//g, ':').replace(/^l:/, 'l:'));
   if ((m = r.match(/^\/m\/(\d)$/))) return viewModule(+m[1]);
   if ((m = r.match(/^\/l\/(\d\.\d)$/))) return viewLesson(m[1]);
@@ -524,10 +526,22 @@ const ST = { pending: 'Pending', passed: 'Passed', revise: 'Did not pass', ai: '
 const stPill = (st) => `<span class="pill ${st === 'passed' ? 'ok' : st === 'revise' ? 'bad' : st === 'ai' ? 'ai' : 'warn'}">${esc(ST[st] || st)}</span>`;
 const fmtD = (ms) => ms ? new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const fmtDay = (ms) => ms ? new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+function embedUrl(link) {
+  let u; try { u = new URL(link); } catch { return null; }
+  const h = u.hostname.replace(/^www\./, '').replace(/^m\./, ''); let m;
+  if (h === 'youtu.be') { m = u.pathname.match(/^\/([\w-]{6,})/); if (m) return 'https://www.youtube-nocookie.com/embed/' + m[1]; }
+  if (h === 'youtube.com' || h === 'youtube-nocookie.com') {
+    if (u.searchParams.get('v')) return 'https://www.youtube-nocookie.com/embed/' + u.searchParams.get('v').replace(/[^\w-]/g, '');
+    m = u.pathname.match(/^\/(?:embed|shorts|live)\/([\w-]{6,})/); if (m) return 'https://www.youtube-nocookie.com/embed/' + m[1];
+  }
+  if (h === 'drive.google.com') { m = u.pathname.match(/\/file\/d\/([\w-]+)/) || (u.searchParams.get('id') ? [0, u.searchParams.get('id')] : null); if (m) return 'https://drive.google.com/file/d/' + m[1] + '/preview'; }
+  if (h === 'vimeo.com') { m = u.pathname.match(/^\/(\d+)/); if (m) return 'https://player.vimeo.com/video/' + m[1]; }
+  return null;
+}
 const AD = { tab: 'subs', data: null, f: { reviewer: '', module: '', status: '', q: '' } };
 
 async function viewAdmin() {
-  if (!S.user || !S.user.admin) { setMain('<h1>Not available</h1>'); return; }
+  if (!S.user || !(S.user.admin || S.user.viewer)) { setMain('<h1>Not available</h1>'); return; }
   setMain('<h1>Admin</h1><p class="loading">Loading…</p>', 'Admin');
   try { AD.data = await api('/admin/overview'); } catch (ex) { setMain(`<h1>Admin</h1><p class="err">${esc(ex.message)}</p>`); return; }
   drawAdmin();
@@ -568,6 +582,28 @@ async function doReassign(id, to, cur, after) {
   if (!confirm(`Reassign this submission from ${cur} to ${to}?\n\n${to} will be emailed the submission, and the status goes back to Pending.`)) { after(false); return; }
   try { const r = await api('/admin/reassign/' + id, { method: 'POST', body: { reviewer: to } }); if (!r.emailSent) alert(`Reassigned to ${to}, but the email did not send yet. It will retry automatically, or use Resend.`); after(true); } catch (ex) { alert(ex.message); after(false); }
 }
+function evalHtml(ev, s) {
+  if (s.review_status === 'pending') return `<p>Not evaluated yet. It is with <strong>${esc(s.reviewer_name)}</strong>.</p>`;
+  const when = s.reviewed_at ? ' on ' + fmtD(s.reviewed_at) : '';
+  let h = `<p>${stPill(s.review_status)} by <strong>${esc(s.reviewer_name)}</strong>${when}${ev.sentAt ? ` · result email sent ${fmtD(ev.sentAt)}` : ''}</p>`;
+  if (!ev.recorded) return h + '<p class="small">This result came from the earlier tracking sheet, so there is no rubric record or written comment on file here.</p>';
+  if (ev.rubric) {
+    const li = (x) => `<li>${x.on ? '<span class="pill ok">✓</span>' : '<span class="pill warn">–</span>'} ${esc(x.t)}</li>`;
+    h += `<h3>Rubric: required</h3><ul class="so-list">${ev.rubric.req.map(li).join('')}</ul>${ev.rubric.opt.length ? `<h3>Rubric: at least ${ev.rubric.optMin} of these</h3><ul class="so-list">${ev.rubric.opt.map(li).join('')}</ul>` : ''}`;
+  }
+  return h + `<h3>What the evaluator wrote to the teacher</h3>${ev.comment ? `<div class="adq-a">${esc(ev.comment).replace(/\n/g, '<br>')}</div>` : '<p class="small">No written comment.</p>'}`;
+}
+async function viewAdminTeacher(id) {
+  if (!S.user || !(S.user.admin || S.user.viewer)) { setMain('<h1>Not available</h1>'); return; }
+  setMain('<p class="loading">Loading…</p>', 'Teacher');
+  try {
+    const d = await api('/admin/teacher/' + id), t = d.teacher;
+    let h = `<p><a href="#/admin">← Admin</a></p><h1>${esc(t.name)}</h1><p>${esc(t.email)} · ${esc(t.campus)} · highest standard ${t.standard} · language ${esc(t.language || 'not set')}<br>Mentor: ${t.mentor ? esc(t.mentor) : 'none yet'} · open through Module ${t.unlocked}<br><a href="#/principal/t/${t.id}">Mentor sign-offs and principal observations</a></p><h2>Every submission</h2>`;
+    if (!d.submissions.length) h += '<p>No capstone submissions yet.</p>';
+    else h += `<div style="overflow:auto"><table><thead><tr><th>Module</th><th>Submitted</th><th>Evaluator</th><th>Result</th><th></th></tr></thead><tbody>${d.submissions.map((x) => `<tr><td>Module ${x.module}${x.is_resubmission ? ' (re)' : ''}</td><td>${fmtDay(x.created_at)}</td><td>${esc(x.reviewer_name)}</td><td>${stPill(x.review_status)}${x.reviewed_at ? '<br><span class="small">' + fmtDay(x.reviewed_at) + '</span>' : ''}</td><td><a href="#/admin/s/${x.id}">Open video, evaluation and answers</a></td></tr>`).join('')}</tbody></table></div>`;
+    setMain(h, t.name);
+  } catch (ex) { setMain(`<p><a href="#/admin">← Back</a></p><p class="err">${esc(ex.message)}</p>`); }
+}
 function adminSubs(d, f) {
   const names = [...new Set(d.submissions.map((x) => x.reviewer_name))].sort();
   const q = f.q.trim().toLowerCase();
@@ -592,7 +628,7 @@ function adminTeachers(d) {
   };
   let h = `<p class="small">Each box shows lessons marked complete (done/total). Once a teacher submits, it shows the review status. Click it to open the submission. A 🔒 means the module is still locked for that teacher: modules open when the previous capstone is marked Passed, or you can unlock them by hand.</p><div style="overflow:auto"><table><thead><tr><th>Teacher</th><th>Campus</th>${d.modules.map((m) => `<th title="${esc(m.title)}">M${m.n}</th>`).join('')}<th>Last active</th><th>Unlock</th></tr></thead><tbody>`;
   for (const t of d.teachers) {
-    h += `<tr><td>${esc(t.name)}<br><span class="small">${esc(t.email)} · std ${t.standard}<br>Mentor: ${t.mentor ? esc(t.mentor) : 'none yet'}</span></td><td>${esc(t.campus)}<br><span class="small">${esc(t.language || 'language not set')}</span></td>${t.modules.map((m) => `<td>${cell(m, t)}</td>`).join('')}<td>${t.last ? fmtDay(t.last) : '<span class="small">never</span>'}</td><td><select data-unlock="${t.id}" data-name="${esc(t.name)}" aria-label="Unlock modules"><option value="">Unlock…</option>${d.modules.map((m) => `<option value="${m.n}">Through Module ${m.n}</option>`).join('')}</select>${t.manual > 1 ? `<br><span class="small">manual: through M${t.manual}</span>` : ''}</td></tr>`;
+    h += `<tr><td><a href="#/admin/t/${t.id}">${esc(t.name)}</a><br><span class="small">${esc(t.email)} · std ${t.standard}<br>Mentor: ${t.mentor ? esc(t.mentor) : 'none yet'}</span></td><td>${esc(t.campus)}<br><span class="small">${esc(t.language || 'language not set')}</span></td>${t.modules.map((m) => `<td>${cell(m, t)}</td>`).join('')}<td>${t.last ? fmtDay(t.last) : '<span class="small">never</span>'}</td><td><select data-unlock="${t.id}" data-name="${esc(t.name)}" aria-label="Unlock modules"><option value="">Unlock…</option>${d.modules.map((m) => `<option value="${m.n}">Through Module ${m.n}</option>`).join('')}</select>${t.manual > 1 ? `<br><span class="small">manual: through M${t.manual}</span>` : ''}</td></tr>`;
   }
   return h + '</tbody></table></div>';
 }
@@ -639,7 +675,7 @@ async function loadReviewers(data) {
   $('#addRev').onsubmit = async (e) => { e.preventDefault(); const f = e.target; try { const nd = await api('/admin/reviewers', { method: 'POST', body: { name: f.name.value, email: f.email.value } }); AD.data = await api('/admin/overview'); loadReviewers(nd); } catch (ex) { $('#revErr').textContent = ex.message; } };
 }
 async function viewAdminSub(id) {
-  if (!S.user || !S.user.admin) { setMain('<h1>Not available</h1>'); return; }
+  if (!S.user || !(S.user.admin || S.user.viewer)) { setMain('<h1>Not available</h1>'); return; }
   if (!AD.data) { try { AD.data = await api('/admin/overview'); } catch { /* ignore */ } }
   setMain('<p class="loading">Loading…</p>', 'Submission');
   try {
@@ -648,7 +684,8 @@ async function viewAdminSub(id) {
     let h = `<p><a href="#/admin">← All submissions</a></p><h1>${esc(s.name)}: Module ${s.module}${s.is_resubmission ? ' (resubmission)' : ''}</h1>
 <p>${esc(s.email)} · ${esc(s.campus)} · highest standard ${s.standard}<br>Submitted ${fmtD(s.created_at)} · Reviewer: <strong>${esc(s.reviewer_name)}</strong> (${esc(s.reviewer_email)})<br>Reassign: ${reassignSel(s.id, s.reviewer_name)}<br>Status: ${stPill(s.review_status)}${s.reviewed_at ? ' on ' + fmtD(s.reviewed_at) : ''}
  <select id="stSel" aria-label="Change status">${Object.entries(ST).map(([v, t]) => `<option value="${v}"${s.review_status === v ? ' selected' : ''}>${t}</option>`).join('')}</select></p>
-<p><strong>Video:</strong> <a href="${esc(s.video_link)}" target="_blank" rel="noopener">${esc(s.video_link)}</a></p>
+<p><strong>Video:</strong> <a href="${esc(s.video_link)}" target="_blank" rel="noopener">${esc(s.video_link)}</a> · <a href="#/admin/t/${s.uid}">All of ${esc(s.name)}'s submissions</a></p>${embedUrl(s.video_link) ? `<div class="vidbox"><iframe src="${esc(embedUrl(s.video_link))}" allow="fullscreen; picture-in-picture" allowfullscreen title="Capstone video"></iframe></div>` : '<p class="small">This link cannot play on the page. Use the link above.</p>'}
+<h2>Evaluation</h2>${evalHtml(d.evaluation, s)}
 <h3>About the lesson</h3><p><strong>What went well:</strong><br>${esc(s.went_well).replace(/\n/g, '<br>')}</p><p><strong>What they would change:</strong><br>${esc(s.would_change).replace(/\n/g, '<br>')}</p><p><strong>Feedback requested:</strong><br>${esc(s.feedback_req).replace(/\n/g, '<br>')}</p>`;
     if (d.history.length > 1) h += `<p class="small"><strong>All submissions for this module:</strong> ${d.history.map((x) => `<a href="#/admin/s/${x.id}">#${x.id} (${fmtDay(x.created_at)}, ${esc(ST[x.review_status])})</a>`).join(' · ')}</p>`;
     h += `<h2>Reflection answers${s.paste_count ? ` <span class="pill warn">${s.paste_count} with pasted text</span>` : ''}</h2>`;

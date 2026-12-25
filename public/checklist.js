@@ -43,13 +43,13 @@ export function installChecklist(x) {
       h += `<div class="nav-h">For mentor teachers</div><a href="#/mentor"${cur('/mentor')}>My mentees <span class="navbadge">${r.mentees}</span></a>`;
     }
     if (r.principal && r.principal.length) {
-      h += `<div class="nav-h">For principals</div><a href="#/principal"${route === '/principal' || route.startsWith('/principal/t/') ? ' aria-current="page"' : ''}>All my campuses</a>`;
+      h += `<div class="nav-h">${S.user && S.user.viewer ? 'All campuses' : 'For principals'}</div><a href="#/principal"${route === '/principal' || route.startsWith('/principal/t/') ? ' aria-current="page"' : ''}>All my campuses</a>`;
       for (const c of r.principal) {
         const here = route === '/principal/c/' + encodeURIComponent(c);
         h += `<a class="nav-campus" href="#/principal/c/${encodeURIComponent(c)}"${here ? ' aria-current="page"' : ''}>${esc(c)}</a>`;
       }
     }
-    if (S.user && S.user.admin) h += `<div class="nav-h">Administrator</div><a href="#/admin"${route.startsWith('/admin') ? ' aria-current="page"' : ''}>Admin</a>`;
+    if (S.user && (S.user.admin || S.user.viewer)) h += `<div class="nav-h">${S.user.viewer ? 'Staff view (read only)' : 'Administrator'}</div><a href="#/admin"${route.startsWith('/admin') ? ' aria-current="page"' : ''}>Admin</a>`;
     return h;
   }
   function headerLinks() {
@@ -331,11 +331,13 @@ ${isTeacher() && !S.mentor ? '<p class="small"><a class="btn secondary" href="#/
     const t = d.teacher;
     const card = (m) => {
       const o = m.observation || {}, n = m.n;
+      const RO = !!(S.user && S.user.viewer);
+      const roObs = (o, n) => `<h3>Principal’s observation</h3>${o.on || o.notes || (o.photos || []).length ? `<p>${o.observer ? 'Observed by ' + esc(o.observer) : ''}${o.on ? ' on ' + esc(dayStr(o.on)) : ''}${o.signedAt ? ' · signed off ' + esc(stamp(o.signedAt)) : ' · not signed off yet'}</p>${o.notes ? `<div class="adq-a">${esc(o.notes).replace(/\n/g, '<br>')}</div>` : ''}<div class="photos">${(o.photos || []).map((p) => `<figure><a href="/api/principal/photo/${p.id}" target="_blank" rel="noopener"><img src="/api/principal/photo/${p.id}" alt="Photo of handwritten observation notes" loading="lazy"></a></figure>`).join('')}</div>` : '<p class="small">No observation recorded yet.</p>'}`;
       const locked = !!o.signedAt;
       let h = `<section class="card obs" id="mod-${n}" data-n="${n}"><h2>Module ${n}: ${esc(m.title)}</h2>
 <p class="small">Capstone: ${capPill(m.capstone)}</p>
 <h3>Mentor sign-offs</h3><ul class="so-list">${m.tasks.map((k) => `<li>${k.signedAt ? '<span class="pill ok">✓</span>' : '<span class="pill warn">–</span>'} ${esc(k.id)} ${esc(k.title)} <span class="small">${k.signedAt ? esc(k.signedBy) + ', ' + esc(stamp(k.signedAt)) : k.doneAt ? 'marked done by the teacher, not signed yet' : 'not done yet'}</span></li>`).join('') || '<li class="small">No practice tasks in this module.</li>'}</ul>
-<h3>Your observation</h3>
+${RO ? roObs(o, n) : `<h3>Your observation</h3>
 <label for="od-${n}" style="margin-top:0">Date you observed the class</label><input type="date" id="od-${n}" value="${esc(o.on || '')}" max="${new Date().toISOString().slice(0, 10)}" style="max-width:14rem">
 <label for="on-${n}">Your notes (optional if you attach a photo)</label><textarea id="on-${n}" rows="5" placeholder="What you saw, what went well, what to work on…">${esc(o.notes || '')}</textarea>
 <label>Photos of your handwritten notes</label>
@@ -343,7 +345,7 @@ ${isTeacher() && !S.mentor ? '<p class="small"><a class="btn secondary" href="#/
 <p class="row"><label class="btn secondary" style="margin:0;cursor:pointer">Add a photo<input type="file" accept="image/*" id="pf-${n}" hidden multiple></label><span class="small">Take a picture of your handwritten notes, or choose one from your device. It is shrunk automatically.</span></p>
 <p class="err" id="pe-${n}" role="alert" hidden></p>
 <p class="row"><button class="btn" data-save="${n}" type="button">Save</button>${locked ? `<button class="btn secondary" data-unsign="${n}" type="button">Remove my sign-off</button>` : `<button class="btn secondary" data-sign="${n}" type="button">Save and sign off this observation</button>`}<span class="small" id="ps-${n}" role="status" aria-live="polite">${o.updatedAt ? 'Last saved ' + esc(stamp(o.updatedAt)) : ''}</span></p>
-${locked ? `<div class="notice ok"><strong>✓ Signed off</strong> by ${esc(o.observer)} on ${esc(stamp(o.signedAt))}.</div>` : '<p class="small">Signing off tells the teacher and the RISE reviewers that you observed the class and went over the work with the teacher.</p>'}</section>`;
+${locked ? `<div class="notice ok"><strong>✓ Signed off</strong> by ${esc(o.observer)} on ${esc(stamp(o.signedAt))}.</div>` : '<p class="small">Signing off tells the teacher and the RISE reviewers that you observed the class and went over the work with the teacher.</p>'}`}</section>`;
       return h;
     };
     const draw = () => {

@@ -53,7 +53,7 @@ export function makeChecklist(h) {
 
   // ---------- who is what ----------
   async function principalCampuses(env, user) {
-    if (isAdmin(user)) return [...CAMPUSES];
+    if (isAdmin(user) || user.kind === 'viewer') return [...CAMPUSES];
     const row = await env.DB.prepare('SELECT campuses FROM principals WHERE email = ?').bind(user.email).first();
     if (!row) return [];
     try { return JSON.parse(row.campuses).filter((c) => CAMPUSES.includes(c)); } catch { return []; }
@@ -63,7 +63,7 @@ export function makeChecklist(h) {
       env.DB.prepare("SELECT COUNT(*) n FROM users WHERE lower(mentor_email) = ? AND id != ? AND kind = 'teacher'").bind(user.email, user.id).first(),
       principalCampuses(env, user),
     ]);
-    return { mentees: mentees.n, principal: campuses, admin: isAdmin(user) };
+    return { mentees: mentees.n, principal: campuses, admin: isAdmin(user), viewer: user.kind === 'viewer' };
   }
 
   // Extra fields the signed-in teacher needs in /api/state.
@@ -329,6 +329,7 @@ export function makeChecklist(h) {
   }
 
   async function principalSaveObservation(env, user, teacherId, moduleN, body) {
+    if (user.kind === 'viewer') return err('This is a view-only account.', 403);
     const { t, error } = await loadTeacherForPrincipal(env, user, teacherId);
     if (error) return error;
     if (!MODULES.some((m) => m.n === moduleN)) return err('Unknown module.', 404);
@@ -372,6 +373,7 @@ export function makeChecklist(h) {
   }
 
   async function principalUploadPhoto(req, env, user, teacherId, moduleN) {
+    if (user.kind === 'viewer') return err('This is a view-only account.', 403);
     const { t, error } = await loadTeacherForPrincipal(env, user, teacherId);
     if (error) return error;
     if (!MODULES.some((m) => m.n === moduleN)) return err('Unknown module.', 404);
@@ -416,6 +418,7 @@ export function makeChecklist(h) {
   }
 
   async function principalDeletePhoto(env, user, photoId) {
+    if (user.kind === 'viewer') return err('This is a view-only account.', 403);
     const { p, error } = await photoAccess(env, user, photoId);
     if (error) return error;
     if (p.r2_key && env.PHOTOS) await env.PHOTOS.delete(p.r2_key);

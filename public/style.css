@@ -243,3 +243,10 @@ input[type=date]{font:inherit;padding:9px 12px;border:1.5px solid #b9b1a1;border
 .tile{flex:1 1 140px;background:#fff;border:1px solid #e3ddcf;border-top:4px solid #0f5c63;border-radius:8px;padding:10px 14px;font-size:.9rem}
 .tile .n{font-size:1.9rem;font-weight:700;font-family:Georgia,serif;line-height:1.1}
 .tile.warn{border-top-color:#c27a00}.tile.ok{border-top-color:#2f7d46}.tile.bad{border-top-color:#a65a00}.tile.ai{border-top-color:#4a2f86}
+
+/* View-only staff accounts: hide every control that changes something. The server refuses these requests too. */
+body.ro select[data-reassign], body.ro select[data-quick], body.ro select[data-unlock], body.ro #stSel, body.ro [data-resend],
+body.ro [data-mv], body.ro [data-next], body.ro [data-toggle], body.ro [data-edit], body.ro [data-lang], body.ro #addRev,
+body.ro #prForm, body.ro [data-pedit], body.ro [data-pdel], body.ro .editbar { display: none !important; }
+.vidbox { position: relative; aspect-ratio: 16/9; max-width: 760px; background: #14201f; border-radius: 10px; overflow: hidden; margin: 12px 0; }
+.vidbox iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
