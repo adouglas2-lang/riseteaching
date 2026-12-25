@@ -1,3 +1,4 @@
+import { execSync } from 'child_process';
 // Checks the digital checklist: mentor sign-offs, principal observations + photos, admin principals.
 // Run against a local copy:  npm run dev   (one Terminal window)  then  node scripts/smoke-test-checklist.mjs
 import fs from 'fs';
@@ -151,7 +152,11 @@ ok(r.s === 409 && r.d.unsigned.map((x) => x.id).join() === '1.3,1.4', 'capstone 
 await M.call('PUT', '/api/mentor/signoff/' + tid + '/1.3', { signed: true });
 r = await T.call('POST', '/api/submit', SUB); ok(r.s === 409 && r.d.unsigned.length === 1, 'still refused with one task unsigned');
 await M.call('PUT', '/api/mentor/signoff/' + tid + '/1.4', { signed: true });
-// (no principal observation exists yet: it must not be required)
+// the principal must have observed first (an observation dated by the principal is required)
+const prevOn = JSON.parse(execSync(`npx wrangler d1 execute riseteaching --local --json --command "SELECT observed_on o FROM observations WHERE user_id=${tid} AND module=1"`, { encoding: 'utf8' }).replace(/^[^[]*/, ''))[0].results[0]?.o || '2026-12-01';
+execSync(`npx wrangler d1 execute riseteaching --local --command "UPDATE observations SET observed_on=NULL WHERE user_id=${tid} AND module=1"`, { stdio: 'ignore' });
+r = await T.call('POST', '/api/submit', SUB); ok(r.s === 409 && r.d.needsObservation, 'capstone is refused until the principal has saved a dated observation');
+execSync(`npx wrangler d1 execute riseteaching --local --command "UPDATE observations SET observed_on='${prevOn}' WHERE user_id=${tid} AND module=1"`, { stdio: 'ignore' });
 r = await T.call('POST', '/api/submit', { module: 1, videoLink: 'https://drive.google.com/file/d/abc/view', wentWell: 'a', wouldChange: 'b', feedbackRequest: 'c' });
 ok(r.s === 200, 'teacher submits module 1');
 r = await admin.call('POST', '/api/admin/status/' + r.d.id, { status: 'passed' });

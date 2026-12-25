@@ -362,8 +362,9 @@ function submitInner(m) {
   }
   const open = CK.tasksOf(m).filter((l) => !S.signoffs.has(l.id));
   if (open.length) {
-    h += `<div class="notice"><strong>Your mentor teacher still needs to sign off ${open.length} practice task${open.length > 1 ? 's' : ''} before you can submit this capstone:</strong> ${open.map((l) => `<a href="#/l/${l.id}">${esc(l.id)} ${esc(l.title)}</a>`).join(', ')}. ${S.mentor ? 'Use “Remind my mentor” on your <a href="#/checklist">checklist</a> if they need a nudge.' : 'Start by <a href="#/checklist">adding your mentor teacher</a>.'} Your principal’s observation is not needed to submit.</div>`;
+    h += `<div class="notice"><strong>Your mentor teacher still needs to sign off ${open.length} practice task${open.length > 1 ? 's' : ''} before you can submit this capstone:</strong> ${open.map((l) => `<a href="#/l/${l.id}">${esc(l.id)} ${esc(l.title)}</a>`).join(', ')}. ${S.mentor ? 'Use “Remind my mentor” on your <a href="#/checklist">checklist</a> if they need a nudge.' : 'Start by <a href="#/checklist">adding your mentor teacher</a>.'} </div>`;
   }
+  if (!(S.obs.get(m.n) && S.obs.get(m.n).on)) h += `<div class="notice"><strong>Your principal still needs to observe your class and upload their handwritten notes before you can submit this capstone.</strong> Ask them to observe a lesson, then come back here.</div>`;
   if (lessons.length) {
     h += `<h3>Your reflection answers</h3><table><thead><tr><th>Lesson</th><th>Answered</th></tr></thead><tbody>`;
     for (const l of lessons) {

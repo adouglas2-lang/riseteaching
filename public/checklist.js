@@ -264,15 +264,15 @@ ${isTeacher() && !S.mentor ? '<p class="small"><a class="btn secondary" href="#/
   function cellFor(t, m, n) {
     const c = m;
     if (n > t.upto) return '<td class="pcell lockedcell" title="Not open for this teacher yet">🔒</td>';
-    const obs = c.obs ? (c.obs.signedAt ? '<span class="pc-obs signed">Observed ✓</span>' : '<span class="pc-obs logged">Logged</span>') : (c.cap ? '<span class="pc-obs due">Observe</span>' : '<span class="pc-obs none">–</span>');
+    const obs = c.obs ? (c.obs.signedAt ? '<span class="pc-obs signed">Observed ✓</span>' : '<span class="pc-obs logged">Logged</span>') : ((c.cap || (c.tasks && c.signed === c.tasks)) ? '<span class="pc-obs due">Observe</span>' : '<span class="pc-obs none">–</span>');
     const cap = c.cap ? `<span class="pc-cap ${c.cap}">${c.cap === 'passed' ? 'Passed' : c.cap === 'revise' ? 'Revise' : 'Submitted'}</span>` : '';
     return `<td class="pcell"><a href="#/principal/t/${t.id}?m=${n}"><span class="pc-tasks">${c.signed}/${c.tasks}</span>${obs}${cap}</a></td>`;
   }
-  const needsObs = (t) => t.modules.some((m) => m.n <= t.upto && m.cap && !(m.obs && m.obs.signedAt));
+  const needsObs = (t) => t.modules.some((m) => m.n <= t.upto && (m.cap || (m.tasks && m.signed === m.tasks)) && !(m.obs && m.obs.signedAt));
   function drawPrincipal(only) {
     const d = PR.data; const camps = d.campuses.filter((c) => !only || c.name === only);
     let h = `<h1>${only ? esc(only) : 'My campuses'}</h1><p class="lede">Each box shows <b>mentor sign-offs</b> (signed/total practice tasks), your <b>observation</b>, and the <b>capstone</b> result. Click a box to open that teacher’s module.</p>
-<div class="pr-legend small"><span class="pc-obs due">Observe</span> capstone submitted, no observation yet &nbsp; <span class="pc-obs logged">Logged</span> notes saved, not signed off &nbsp; <span class="pc-obs signed">Observed ✓</span> signed off &nbsp; 🔒 module not open yet</div>
+<div class="pr-legend small"><span class="pc-obs due">Observe</span> mentor sign-offs done or capstone submitted, no observation yet &nbsp; <span class="pc-obs logged">Logged</span> notes saved, not signed off &nbsp; <span class="pc-obs signed">Observed ✓</span> signed off &nbsp; 🔒 module not open yet</div>
 <label class="check" style="margin:12px 0"><input type="checkbox" id="prOnly"${PR.only ? ' checked' : ''}> Only show teachers who still need an observation</label>`;
     if (!only && d.campuses.length > 1) h += `<p class="small">Jump to: ${d.campuses.map((c) => `<a href="#" data-jump="${esc(c.name)}">${esc(c.name)}</a>`).join(' · ')}</p>`;
     for (const c of camps) {

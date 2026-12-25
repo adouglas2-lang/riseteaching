@@ -32,6 +32,7 @@ const taskIds = (mod, std) => Q.modules.find((m) => m.n === mod).lessons.filter(
 // Capstones now need every practice task signed by a mentor teacher; this does that for a teacher.
 async function signAll(teacher, mentorClient, mentorEmail, tasks = ['1.1', '1.2', '1.3', '1.4']) {
   let x = await teacher.call('PUT', '/api/mentor', { email: mentorEmail }); ok(x.s === 200, 'teacher names a mentor');
+  { const vals = [1,2,3,4,5,6,7].map((n) => `(${teacher.uid},${n},1,'Test Principal','2026-12-01','Observed.',1,1)`).join(','); execSync(`npx wrangler d1 execute riseteaching --local --command "INSERT OR IGNORE INTO observations (user_id,module,observer_user_id,observer_name,observed_on,notes,created_at,updated_at) VALUES ${vals}"`, { stdio: 'ignore' }); }
   for (const l of tasks) { x = await mentorClient.call('PUT', `/api/mentor/signoff/${teacher.uid}/${l}`, { signed: true }); if (x.s !== 200) { ok(false, 'mentor sign-off ' + l + ' ' + x.s); return; } }
 }
 const sub = { module: 1, videoLink: 'https://drive.google.com/file/d/abc/view', wentWell: 'Students were engaged.', wouldChange: 'More time.', feedbackRequest: 'Pacing.' };

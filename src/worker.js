@@ -383,6 +383,14 @@ async function submit(env, user, body) {
     }
   }
 
+  {
+    // The principal must have observed the class and saved their handwritten notes (typed or photos) first.
+    const ob = await env.DB.prepare('SELECT o.observed_on, length(o.notes) nl, (SELECT COUNT(*) FROM observation_photos p WHERE p.observation_id = o.id) photos FROM observations o WHERE o.user_id = ? AND o.module = ?').bind(user.id, moduleN).first();
+    if (!ob || !ob.observed_on || !(ob.nl > 0 || ob.photos > 0)) {
+      return err('Your principal still needs to observe your class and upload their handwritten notes for this module before you can submit the capstone.', 409, { needsObservation: true });
+    }
+  }
+
   const video = clean(body.videoLink, 600);
   const wentWell = clean(body.wentWell, 5000);
   const wouldChange = clean(body.wouldChange, 5000);
