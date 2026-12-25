@@ -75,6 +75,6 @@ Test the new flows locally with `npm run dev` in one terminal and `npm run test:
 ## Evaluator page, result emails and languages
 
 - Each submission email links to `/api/review/<token>`: the evaluator page (embedded video, module rubric checklist, comments, Passed / Did not pass / AI buttons). Rubrics live in `src/rubrics.js`; the three teacher emails are in `src/outcome.js`.
-- Result emails are cc'd to the evaluator and the campus staff in `CAMPUS_CC`, with replies going to the evaluator. This needs the updated `apps-script/Code.gs` (redeploy it: Deploy > Manage deployments > edit > New version). To send from another address, add it under Gmail "Send mail as", then set a Script Property `FROM`.
+- Result emails are cc'd to the evaluator and the campus staff in `CAMPUS_CC`, with replies going to the evaluator. This needs the updated `apps-script/Code.gs` (redeploy it: Deploy > Manage deployments > edit > New version). Mail is sent from alex.douglas@riseteaching.org (a Gmail "Send mail as" alias), falling back to the script owner if Gmail refuses. Override with a Script Property `FROM`.
 - Teachers choose their language at sign-up. Reviewers have a language list (Admin > Reviewers > Languages). Hindi goes to Hindi speakers; English goes to the least-loaded English speaker over the last 60 days; other languages go to whoever is next.
 - Migration `006-language-evaluation.sql` must be applied to the live D1 before deploying.
