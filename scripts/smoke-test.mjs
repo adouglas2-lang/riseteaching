@@ -207,7 +207,7 @@ pg = await fetch(B + '/api/review/' + tok + '?s=hax', { method: 'POST' }); ok(pg
   r2 = await call(tk0, { outcome: 'passed', checks: { ...ALL, out: false }, comment: 'x' }); ok(r2.s === 400, 'cannot pass with a rubric item unticked');
   r2 = await call(tk0, { outcome: 'revise', checks: ALL, comment: 'x' }); ok(r2.s === 400, 'cannot fail when every item is ticked');
   r2 = await call(tk0, { outcome: 'bogus', checks: ALL }); ok(r2.s === 400, 'unknown outcome rejected');
-  r2 = await call(tk0, { outcome: 'passed', checks: ALL, comment: 'Lovely <b>lesson</b>' });
+  r2 = await call(tk0, { outcome: 'passed', checks: ALL, comment: 'Lovely <b>lesson</b>' }); ok(!r2.d.cc.includes(mEm), 'Passed email is not cc\'d to the mentor');
   ok(r2.s === 200 && r2.d.subject.includes('you passed') && r2.d.html.includes('schedule a meeting with your principal') && r2.d.html.includes('Lovely &lt;b&gt;lesson') && r2.d.to.startsWith('eng0-') && r2.d.cc.length >= 1 && r2.d.cc.some((c) => c.includes('risingstaroutreach.org')), 'Passed preview has the principal text, escaped comments, and cc list');
   let st0 = await eng[0].t.call('GET', '/api/state'); ok(st0.d.unlockedUpTo === 1, 'preview does not change anything');
   r2 = await call(tk0, { outcome: 'passed', checks: ALL, comment: 'Lovely', send: true }); ok(r2.s === 200, 'Passed is sent');
@@ -218,7 +218,7 @@ pg = await fetch(B + '/api/review/' + tok + '?s=hax', { method: 'POST' }); ok(pg
   const tk1 = tk(eng[1].id);
   r2 = await call(tk1, { outcome: 'revise', checks: { ...ALL, redirect: false }, comment: 'Needs more redirecting' });
   ok(r2.s === 200 && r2.d.html.includes('mentor teacher') && r2.d.html.includes('Record another Capstone') && r2.d.html.includes('Group work is structured so off-task') && r2.d.html.includes('Needs more redirecting'), 'Did not pass email lists the missing item and the next steps');
-  r2 = await call(tk1, { outcome: 'revise', checks: { ...ALL, redirect: false }, comment: 'c', send: true }); ok(r2.s === 200, 'Did not pass is sent');
+  ok(r2.d.cc.includes(mEm), 'Did not pass email is cc\'d to the mentor teacher'); r2 = await call(tk1, { outcome: 'revise', checks: { ...ALL, redirect: false }, comment: 'c', send: true }); ok(r2.s === 200, 'Did not pass is sent');
   const st1 = await eng[1].t.call('GET', '/api/state'); ok(st1.d.unlockedUpTo === 1 && st1.d.submissions[0].status === 'revise', 'not passing keeps the next module locked');
 
   const tk2 = tk(h1.id);

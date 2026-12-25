@@ -488,7 +488,7 @@ ${!note && STATUSES[pre] && pre !== s.review_status ? `<p>Mark this submission a
 async function loadForEval(env, token) {
   if (!/^[a-f0-9]{32}$/.test(token)) return null;
   const s = await env.DB.prepare(
-    `SELECT s.*, u.name uname, u.email uemail, u.campus, u.standard, u.language ulang FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.review_token = ?`
+    `SELECT s.*, u.name uname, u.email uemail, u.campus, u.standard, u.language ulang, u.mentor_email FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.review_token = ?`
   ).bind(token).first();
   return s || null;
 }
@@ -520,7 +520,7 @@ async function evalAction(env, token, body) {
   const mod = (await effectiveModules(env)).find((m) => m.n === s.module);
   const evaluator = { name: s.reviewer_name, email: s.reviewer_email };
   const mail = outcomeEmail({ outcome, teacher: { name: s.uname }, mod: { ...mod, n: s.module }, checks, comment, evaluator, siteUrl: env.SITE_URL });
-  const cc = [...new Set([evaluator.email, ...(CAMPUS_CC[s.campus] || [])].map((e) => e.toLowerCase()))].filter((e) => e !== s.uemail.toLowerCase());
+  const cc = [...new Set([evaluator.email, ...(CAMPUS_CC[s.campus] || []), ...(outcome === 'revise' && s.mentor_email ? [s.mentor_email] : [])].map((e) => e.toLowerCase()))].filter((e) => e !== s.uemail.toLowerCase());
   if (!body.send) return json({ subject: mail.subject, html: mail.html, to: s.uemail, cc, replyTo: evaluator.email });
 
   const r = await sendMail(env, { to: s.uemail, subject: mail.subject, html: mail.html, cc, replyTo: evaluator.email });
