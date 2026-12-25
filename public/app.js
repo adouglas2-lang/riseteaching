@@ -154,6 +154,7 @@ async function route() {
   const r = currentRoute();
   renderChrome();
   let m;
+  if (S.user && S.user.needsSetup && r !== '/signin') return viewSetup();
   if (CK.route(r)) return;
   if (r === '/' || r === '') return viewHome();
   if (r === '/signin') return viewSignin();
@@ -470,6 +471,25 @@ function viewSignin() {
     };
   };
   emailStep();
+}
+
+// ---------- first sign-in setup (teachers imported from the old tracking sheet) ----------
+function viewSetup() {
+  const u = S.user;
+  const h = `<h1>Welcome back, ${esc(u.name)}</h1><div class="card"><p>Your progress from the earlier RISE program is already here. Before you continue, please confirm two things. They decide which lessons are required for you and which evaluator reviews your videos.</p><form id="sf" novalidate>
+  <label for="sc">Campus</label><select id="sc">${CAMPUSES.map((c) => `<option${u.campus === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
+  <label for="ss">Highest standard you teach</label><select id="ss" required><option value="">Choose…</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((s) => `<option>${s}</option>`).join('')}</select>
+  <p class="small">Lesson 4.4 is for standards 4 to 12, and lesson 6.5 is for standards 6 to 12.</p>
+  <label for="sl">Language you teach your classes in</label><select id="sl" required><option value="">Choose…</option>${LANGUAGES.map((c) => `<option${u.language === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
+  <p class="err" id="se" role="alert" hidden></p>
+  <p style="margin-top:18px"><button class="btn" type="submit">Save and continue</button></p></form></div>`;
+  setMain(h, 'Confirm your details');
+  $('#sf').onsubmit = async (e) => {
+    e.preventDefault(); $('#se').hidden = true;
+    if (!$('#ss').value || !$('#sl').value) { $('#se').textContent = 'Please choose both your standard and your language.'; $('#se').hidden = false; return; }
+    try { const d = await api('/me', { method: 'PATCH', body: { name: u.name, campus: $('#sc').value, standard: $('#ss').value, language: $('#sl').value } }); S.user = { ...S.user, ...d.user }; renderChrome(); route(); }
+    catch (ex) { $('#se').textContent = ex.message; $('#se').hidden = false; }
+  };
 }
 
 // ---------- profile ----------

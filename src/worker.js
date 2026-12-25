@@ -124,7 +124,7 @@ async function getUser(req, env) {
     ).bind(h, Date.now()).first()) || null
   );
 }
-const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, campus: u.campus, standard: u.standard, language: u.language || null, kind: u.kind || 'teacher', admin: ADMIN_EMAILS.includes(u.email) });
+const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, campus: u.campus, standard: u.standard, language: u.language || null, kind: u.kind || 'teacher', needsSetup: (u.kind || 'teacher') === 'teacher' && u.profile_confirmed === 0, admin: ADMIN_EMAILS.includes(u.email) });
 
 // ---------- auth ----------
 async function authStart(env, body) {
@@ -289,18 +289,20 @@ async function updateProfile(env, user, body) {
   if (name.length < 2) return err('Please enter your name.');
   if (!CAMPUSES.includes(campus)) return err('Please choose your campus.');
   if (!(standard >= 1 && standard <= 12)) return err('Please choose a standard from 1 to 12.');
+  const needsSetup = user.profile_confirmed === 0;
   let language = user.language || null;
+  if (needsSetup && !body.language) return err('Please choose the language you teach your classes in.');
   if (body.language !== undefined && body.language !== '') {
     language = clean(body.language, 20);
     if (!LANGUAGES.includes(language)) return err('Please choose the language you teach your classes in.');
   }
-  await env.DB.prepare('UPDATE users SET name = ?, campus = ?, standard = ?, language = ? WHERE id = ?').bind(name, campus, standard, language, user.id).run();
+  await env.DB.prepare('UPDATE users SET name = ?, campus = ?, standard = ?, language = ?, profile_confirmed = 1 WHERE id = ?').bind(name, campus, standard, language, user.id).run();
   let kind = user.kind || 'teacher';
   if (body.enroll === true && kind !== 'teacher') { // a mentor or principal who also takes the course
     kind = 'teacher';
     await env.DB.prepare("UPDATE users SET kind = 'teacher' WHERE id = ?").bind(user.id).run();
   }
-  return json({ user: publicUser({ ...user, name, campus, standard, language, kind }) });
+  return json({ user: publicUser({ ...user, name, campus, standard, language, kind, profile_confirmed: 1 }) });
 }
 
 // ---------- submissions ----------
@@ -366,6 +368,7 @@ async function submit(env, user, body) {
   const moduleN = parseInt(body.module, 10);
   const req = await requiredFor(env, moduleN, user.standard);
   if (!req) return err('Unknown module.', 404);
+  if (user.profile_confirmed === 0) return err('Please confirm your standard and language first (open Your account).', 409);
   { const lk = await lockedResponse(env, user, moduleN); if (lk) return lk; }
   {
     const open = await CL.unsignedTasks(env, user, moduleN);

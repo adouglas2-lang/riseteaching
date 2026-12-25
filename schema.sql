@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS users (
   mentor_invited_at INTEGER,
   mentor_nudged_at  INTEGER,
   kind        TEXT NOT NULL DEFAULT 'teacher',  -- teacher | mentor | principal
-  language    TEXT                              -- language the teacher teaches in
+  language    TEXT,                             -- language the teacher teaches in
+  profile_confirmed INTEGER NOT NULL DEFAULT 1  -- 0 = imported teacher who must confirm standard and language at first sign-in
 );
 CREATE INDEX IF NOT EXISTS idx_users_mentor ON users(mentor_email);
 
