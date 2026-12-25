@@ -55,3 +55,9 @@ function doGet() {
 function out_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
+
+// Run this once from the editor to approve the extra Gmail permission.
+function authorize() {
+  GmailApp.getAliases();
+  return "ok";
+}
