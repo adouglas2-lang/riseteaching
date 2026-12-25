@@ -112,8 +112,8 @@ r = await Q2.call('GET', '/api/principal/teacher/' + tid); ok(r.s === 404, 'a pr
 r = await P.call('GET', '/api/principal/teacher/' + tid); ok(r.s === 200 && r.d.modules.length === 1 && r.d.modules[0].observation === null, 'principal opens the teacher; no observation yet');
 r = await P.call('PUT', `/api/principal/observation/${tid}/2`, { observedOn: '2026-12-01' }); ok(r.s === 403, 'cannot log an observation for a locked module');
 r = await P.call('PUT', `/api/principal/observation/${tid}/1`, { observedOn: '2099-01-01' }); ok(r.s === 400, 'future observation date rejected');
-r = await P.call('PUT', `/api/principal/observation/${tid}/1`, { observedOn: '2026-12-10', sign: true }); ok(r.s === 400, 'cannot sign off with no notes or photo');
-r = await P.call('PUT', `/api/principal/observation/${tid}/1`, { observedOn: '2026-12-10', notes: 'Chunked the lesson well.' });
+r = await P.call('PUT', `/api/principal/observation/${tid}/1`, { observedOn: '2026-12-10', sign: true }); ok(r.s === 400, 'cannot sign off with no photo');
+r = await P.call('PUT', `/api/principal/observation/${tid}/1`, { observedOn: '2026-12-10', notes: 'typed notes are ignored' });
 ok(r.s === 200 && r.d.on === '2026-12-10' && r.d.signedAt === null, 'observation saved');
 
 // photos
@@ -130,7 +130,7 @@ r = await new Client().call('GET', '/api/principal/photo/' + pid); ok(r.s === 40
 r = await admin.call('GET', '/api/principal/photo/' + pid); ok(r.s === 200, 'admin can view the picture');
 r = await P.call('PUT', `/api/principal/observation/${tid}/1`, { sign: true }); ok(r.s === 200 && r.d.signedAt > Date.now() - 60000, 'principal signs off the observation with a timestamp');
 r = await P.call('GET', '/api/principal/teacher/' + tid);
-ok(r.d.modules[0].observation.photos.length === 1 && r.d.modules[0].observation.notes.includes('Chunked') && r.d.modules[0].observation.signedAt, 'principal sees notes, photo and sign-off');
+ok(r.d.modules[0].observation.photos.length === 1 && !r.d.modules[0].observation.notes && r.d.modules[0].observation.signedAt, 'principal sees the photo and sign-off; typed notes are not stored');
 r = await T.call('GET', '/api/state');
 ok(r.d.observations.length === 1 && r.d.observations[0].signedAt && r.d.observations[0].notes === undefined, 'teacher sees only the date and sign-off, not the notes');
 r = await P.call('GET', '/api/principal/overview');
@@ -152,13 +152,18 @@ ok(r.s === 409 && r.d.unsigned.map((x) => x.id).join() === '1.3,1.4', 'capstone 
 await M.call('PUT', '/api/mentor/signoff/' + tid + '/1.3', { signed: true });
 r = await T.call('POST', '/api/submit', SUB); ok(r.s === 409 && r.d.unsigned.length === 1, 'still refused with one task unsigned');
 await M.call('PUT', '/api/mentor/signoff/' + tid + '/1.4', { signed: true });
-// the principal must have observed first (an observation dated by the principal is required)
-const prevOn = JSON.parse(execSync(`npx wrangler d1 execute riseteaching --local --json --command "SELECT observed_on o FROM observations WHERE user_id=${tid} AND module=1"`, { encoding: 'utf8' }).replace(/^[^[]*/, ''))[0].results[0]?.o || '2026-12-01';
-execSync(`npx wrangler d1 execute riseteaching --local --command "UPDATE observations SET observed_on=NULL WHERE user_id=${tid} AND module=1"`, { stdio: 'ignore' });
-r = await T.call('POST', '/api/submit', SUB); ok(r.s === 409 && r.d.needsObservation, 'capstone is refused until the principal has saved a dated observation');
-execSync(`npx wrangler d1 execute riseteaching --local --command "UPDATE observations SET observed_on='${prevOn}' WHERE user_id=${tid} AND module=1"`, { stdio: 'ignore' });
+// the principal must have observed first: a dated observation AND a photo of the handwritten notes
+r = await T.call('POST', '/api/submit', SUB); ok(r.s === 409 && r.d.needsObservation, 'capstone is refused while the observation has no photo');
+r = await P.call('POST', `/api/principal/photo/${tid}/1`, jpg, { 'content-type': 'image/jpeg' }); ok(r.s === 200, 'principal uploads the photo of the notes');
 r = await T.call('POST', '/api/submit', { module: 1, videoLink: 'https://drive.google.com/file/d/abc/view', wentWell: 'a', wouldChange: 'b', feedbackRequest: 'c' });
 ok(r.s === 200, 'teacher submits module 1');
+const subId = r.d.id;
+{ const q = await P.call('GET', '/api/principal/submission/' + subId);
+  ok(q.s === 200 && q.d.submission.video.includes('drive.google.com') && q.d.lessons.length > 0 && q.d.lessons[0].items[0].a, 'principal can read the video link and the reflection answers');
+  ok(!JSON.stringify(q.d).includes('pastes') && q.d.evaluation === undefined, 'no paste flags or evaluation shown to the principal');
+  const o = await Q2.call('GET', '/api/principal/submission/' + subId); ok(o.s === 404, 'a principal of another campus cannot open the submission');
+  const tt = await T.call('GET', '/api/principal/submission/' + subId); ok(tt.s === 403, 'a teacher cannot use the principal submission page');
+  const pv = await P.call('GET', '/api/principal/teacher/' + tid); ok(pv.d.modules[0].submission && pv.d.modules[0].submission.id === subId, 'teacher page links to the submission'); }
 r = await admin.call('POST', '/api/admin/status/' + r.d.id, { status: 'passed' });
 const sid = (await admin.call('GET', '/api/admin/overview')).d.submissions.find((x) => x.email === tEmail).id;
 r = await admin.call('GET', '/api/admin/submission/' + sid); ok(r.s === 200, 'admin opens the submission');

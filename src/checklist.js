@@ -303,10 +303,12 @@ export function makeChecklist(h) {
       env.DB.prepare('SELECT p.id, p.observation_id, p.bytes, p.created_at FROM observation_photos p JOIN observations o ON o.id = p.observation_id WHERE o.user_id = ? ORDER BY p.id').bind(t.id).all(),
     ]);
     const obsBy = Object.fromEntries(obs.results.map((o) => [o.module, o]));
+    const subRows = await env.DB.prepare('SELECT id, module, created_at, review_status FROM submissions WHERE user_id = ? ORDER BY id').bind(t.id).all();
+    const lastSub = {}; for (const s of subRows.results) lastSub[s.module] = { id: s.id, at: s.created_at, status: s.review_status };
     const modules = MODULES.filter((m) => m.n <= cl.upto).map((m) => {
       const o = obsBy[m.n];
       return {
-        n: m.n, title: m.title, capstone: cl.capstone[m.n] || null,
+        n: m.n, title: m.title, capstone: cl.capstone[m.n] || null, submission: lastSub[m.n] || null,
         tasks: tasksFor(m, t.standard).map((l) => {
           const s = cl.signed[l.id];
           return { id: l.id, title: l.title, doneAt: cl.done[l.id] || null, signedAt: s ? s.signed_at : null, signedBy: s ? s.mentor_name : null };
@@ -318,6 +320,18 @@ export function makeChecklist(h) {
       };
     });
     return json({ teacher: { id: t.id, name: t.name, email: t.email, campus: t.campus, standard: t.standard, mentor: t.mentor_email || null }, modules });
+  }
+
+  // A principal may watch the capstone video and read the reflection answers of a teacher on their campus (read only; no paste flags, no evaluation).
+  async function principalSubmission(env, user, id) {
+    const s = await env.DB.prepare('SELECT id, user_id, module, video_link, went_well, would_change, feedback_req, snapshot_json, created_at FROM submissions WHERE id = ?').bind(id).first();
+    if (!s) return err('Not found', 404);
+    const { t, error } = await loadTeacherForPrincipal(env, user, s.user_id);
+    if (error) return error;
+    let lessons = []; try { lessons = JSON.parse(s.snapshot_json); } catch { /* ignore */ }
+    lessons = lessons.map((l) => ({ id: l.id, title: l.title, items: (l.items || []).map((it) => ({ q: it.q, a: it.a })) }));
+    const mod = MODULES.find((m) => m.n === s.module);
+    return json({ teacher: { id: t.id, name: t.name, campus: t.campus }, module: { n: s.module, title: mod ? mod.title : '' }, submission: { id: s.id, at: s.created_at, video: s.video_link, wentWell: s.went_well, wouldChange: s.would_change, feedbackReq: s.feedback_req }, lessons });
   }
 
   async function ensureObservation(env, user, t, moduleN) {
@@ -341,7 +355,7 @@ export function makeChecklist(h) {
       if (!DATE_RE.test(on) || Number.isNaN(Date.parse(on))) return err('Please choose a valid observation date.');
       if (Date.parse(on) > Date.now() + 2 * 86400e3) return err('The observation date cannot be in the future.');
     }
-    const notes = body.notes == null ? undefined : String(body.notes).replace(/\u0000/g, '').slice(0, 20000);
+    const notes = undefined; // principals attach photos of handwritten notes; typed notes are no longer accepted
 
     const o = await ensureObservation(env, user, t, moduleN);
     const now = Date.now();
@@ -351,7 +365,7 @@ export function makeChecklist(h) {
     if (body.sign === true && !signedAt) {
       const n = await env.DB.prepare('SELECT COUNT(*) n FROM observation_photos WHERE observation_id = ?').bind(o.id).first();
       if (!newOn) return err('Please enter the date you observed the class before signing off.');
-      if (!newNotes.trim() && !n.n) return err('Please add your notes (typed or a photo of your handwritten notes) before signing off.');
+      if (!n.n) return err('Please add a photo of your handwritten notes before signing off.');
       signedAt = now;
     } else if (body.sign === false) signedAt = null;
     await env.DB.prepare('UPDATE observations SET observed_on = ?, notes = ?, signed_at = ?, observer_user_id = ?, observer_name = ?, updated_at = ? WHERE id = ?')
@@ -494,7 +508,7 @@ export function makeChecklist(h) {
   return {
     unsignedTasks, stateExtras, roles, setMentor, nudgeMentor, signedBlock, emailSummary, inviteFor,
     mentorMentees, mentorMentee, mentorSign,
-    principalOverview, principalTeacher, principalSaveObservation, principalUploadPhoto, principalGetPhoto, principalDeletePhoto,
+    principalOverview, principalTeacher, principalSubmission, principalSaveObservation, principalUploadPhoto, principalGetPhoto, principalDeletePhoto,
     adminPrincipals, adminPrincipalAdd, adminPrincipalUpdate, adminPrincipalDelete,
     principalCampuses,
   };

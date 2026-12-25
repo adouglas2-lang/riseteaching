@@ -323,6 +323,35 @@ ${isTeacher() && !S.mentor ? '<p class="small"><a class="btn secondary" href="#/
     return d;
   }
 
+  function embedUrl(link) {
+    let u; try { u = new URL(link); } catch { return null; }
+    const h = u.hostname.replace(/^www\./, '').replace(/^m\./, ''); let m;
+    if (h === 'youtu.be') { m = u.pathname.match(/^\/([\w-]{6,})/); if (m) return 'https://www.youtube-nocookie.com/embed/' + m[1]; }
+    if (h === 'youtube.com' || h === 'youtube-nocookie.com') {
+      if (u.searchParams.get('v')) return 'https://www.youtube-nocookie.com/embed/' + u.searchParams.get('v').replace(/[^\w-]/g, '');
+      m = u.pathname.match(/^\/(?:embed|shorts|live)\/([\w-]{6,})/); if (m) return 'https://www.youtube-nocookie.com/embed/' + m[1];
+    }
+    if (h === 'drive.google.com') { m = u.pathname.match(/\/file\/d\/([\w-]+)/) || (u.searchParams.get('id') ? [0, u.searchParams.get('id')] : null); if (m) return 'https://drive.google.com/file/d/' + m[1] + '/preview'; }
+    if (h === 'vimeo.com') { m = u.pathname.match(/^\/(\d+)/); if (m) return 'https://player.vimeo.com/video/' + m[1]; }
+    return null;
+  }
+  async function viewPrincipalSubmission(id) {
+    if (needSignin('/principal/s/' + id)) return;
+    setMain('<p class="loading">Loading…</p>', 'Capstone');
+    let d; try { d = await api('/principal/submission/' + id); } catch (ex) { return bad(ex.message); }
+    const s = d.submission, para = (t) => esc(t || '').replace(/\n/g, '<br>');
+    const emb = embedUrl(s.video);
+    let h = `<p class="crumb"><a href="#/principal/t/${d.teacher.id}?m=${d.module.n}">← ${esc(d.teacher.name)}</a></p><h1>${esc(d.teacher.name)}: Module ${d.module.n} capstone</h1><p class="small">${esc(d.teacher.campus)} · submitted ${esc(stamp(s.at))}</p>
+<p><strong>Video:</strong> <a href="${esc(s.video)}" target="_blank" rel="noopener">${esc(s.video)}</a></p>${emb ? `<div class="vidbox"><iframe src="${esc(emb)}" allow="fullscreen; picture-in-picture" allowfullscreen title="Capstone video"></iframe></div>` : '<p class="small">This link cannot play on the page. Use the link above.</p>'}
+<h3>About the lesson</h3><p><strong>What went well:</strong><br>${para(s.wentWell)}</p><p><strong>What they would change:</strong><br>${para(s.wouldChange)}</p><p><strong>Feedback requested:</strong><br>${para(s.feedbackReq)}</p><h2>Reflection answers</h2>`;
+    if (!d.lessons.length) h += '<p>This module has no reflection questions.</p>';
+    for (const l of d.lessons) {
+      h += `<h3>${esc(l.id)} ${esc(l.title)}</h3>`;
+      l.items.forEach((it, i) => { h += `<div class="adq"><div class="adq-q">${i + 1}. ${esc(it.q)}</div><div class="adq-a">${para(it.a)}</div></div>`; });
+    }
+    setMain(h, d.teacher.name, { wide: true });
+  }
+
   async function viewPrincipalTeacher(id) {
     if (needSignin('/principal/t/' + id)) return;
     setMain('<p class="loading">Loading…</p>', 'Teacher');
@@ -335,12 +364,12 @@ ${isTeacher() && !S.mentor ? '<p class="small"><a class="btn secondary" href="#/
       const roObs = (o, n) => `<h3>Principal’s observation</h3>${o.on || o.notes || (o.photos || []).length ? `<p>${o.observer ? 'Observed by ' + esc(o.observer) : ''}${o.on ? ' on ' + esc(dayStr(o.on)) : ''}${o.signedAt ? ' · signed off ' + esc(stamp(o.signedAt)) : ' · not signed off yet'}</p>${o.notes ? `<div class="adq-a">${esc(o.notes).replace(/\n/g, '<br>')}</div>` : ''}<div class="photos">${(o.photos || []).map((p) => `<figure><a href="/api/principal/photo/${p.id}" target="_blank" rel="noopener"><img src="/api/principal/photo/${p.id}" alt="Photo of handwritten observation notes" loading="lazy"></a></figure>`).join('')}</div>` : '<p class="small">No observation recorded yet.</p>'}`;
       const locked = !!o.signedAt;
       let h = `<section class="card obs" id="mod-${n}" data-n="${n}"><h2>Module ${n}: ${esc(m.title)}</h2>
-<p class="small">Capstone: ${capPill(m.capstone)}</p>
+<p class="small">Capstone: ${capPill(m.capstone)}</p>${m.submission ? `<p><a class="btn secondary" href="#/principal/s/${m.submission.id}">Watch the capstone video and read the reflection answers</a></p>` : ''}
 <h3>Mentor sign-offs</h3><ul class="so-list">${m.tasks.map((k) => `<li>${k.signedAt ? '<span class="pill ok">✓</span>' : '<span class="pill warn">–</span>'} ${esc(k.id)} ${esc(k.title)} <span class="small">${k.signedAt ? esc(k.signedBy) + ', ' + esc(stamp(k.signedAt)) : k.doneAt ? 'marked done by the teacher, not signed yet' : 'not done yet'}</span></li>`).join('') || '<li class="small">No practice tasks in this module.</li>'}</ul>
 ${RO ? roObs(o, n) : `<h3>Your observation</h3>
 <label for="od-${n}" style="margin-top:0">Date you observed the class</label><input type="date" id="od-${n}" value="${esc(o.on || '')}" max="${new Date().toISOString().slice(0, 10)}" style="max-width:14rem">
-<label for="on-${n}">Your notes (optional if you attach a photo)</label><textarea id="on-${n}" rows="5" placeholder="What you saw, what went well, what to work on…">${esc(o.notes || '')}</textarea>
-<label>Photos of your handwritten notes</label>
+${o.notes ? `<p class="small"><strong>Earlier typed notes:</strong></p><div class="adq-a">${esc(o.notes).replace(/\n/g, '<br>')}</div>` : ''}
+<label>Photos of your handwritten notes (at least one is required)</label>
 <div class="photos" id="ph-${n}">${(o.photos || []).map((p) => `<figure><a href="/api/principal/photo/${p.id}" target="_blank" rel="noopener"><img src="/api/principal/photo/${p.id}" alt="Handwritten observation notes" loading="lazy"></a><button class="link-btn" data-del="${p.id}" type="button">Remove</button></figure>`).join('')}</div>
 <p class="row"><label class="btn secondary" style="margin:0;cursor:pointer">Add a photo<input type="file" accept="image/*" id="pf-${n}" hidden multiple></label><span class="small">Take a picture of your handwritten notes, or choose one from your device. It is shrunk automatically.</span></p>
 <p class="err" id="pe-${n}" role="alert" hidden></p>
@@ -357,11 +386,11 @@ ${locked ? `<div class="notice ok"><strong>✓ Signed off</strong> by ${esc(o.ob
     };
     const mod_ = (n) => d.modules.find((q) => q.n === n);
     const saveObs = async (n, sign) => {
-      const body = { observedOn: $('#od-' + n).value, notes: $('#on-' + n).value };
+      const body = { observedOn: $('#od-' + n).value };
       if (sign !== undefined) body.sign = sign;
       const r = await api(`/principal/observation/${t.id}/${n}`, { method: 'PUT', body });
       const m = mod_(n); m.observation = m.observation || { photos: [], observer: S.user.name };
-      Object.assign(m.observation, { on: r.on, notes: body.notes, signedAt: r.signedAt, updatedAt: r.updatedAt, observer: S.user.name });
+      Object.assign(m.observation, { on: r.on, signedAt: r.signedAt, updatedAt: r.updatedAt, observer: S.user.name });
       return r;
     };
     const wire = () => {
@@ -433,6 +462,7 @@ ${locked ? `<div class="notice ok"><strong>✓ Signed off</strong> by ${esc(o.ob
     if (r === '/principal') { viewPrincipal(''); return true; }
     if ((m = r.match(/^\/principal\/c\/(.+)$/))) { viewPrincipal(decodeURIComponent(m[1])); return true; }
     if ((m = r.match(/^\/principal\/t\/(\d+)$/))) { viewPrincipalTeacher(+m[1]); return true; }
+    if ((m = r.match(/^\/principal\/s\/(\d+)$/))) { viewPrincipalSubmission(+m[1]); return true; }
     return false;
   }
 

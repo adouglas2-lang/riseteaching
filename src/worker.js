@@ -384,10 +384,10 @@ async function submit(env, user, body) {
   }
 
   {
-    // The principal must have observed the class and saved their handwritten notes (typed or photos) first.
-    const ob = await env.DB.prepare('SELECT o.observed_on, length(o.notes) nl, (SELECT COUNT(*) FROM observation_photos p WHERE p.observation_id = o.id) photos FROM observations o WHERE o.user_id = ? AND o.module = ?').bind(user.id, moduleN).first();
-    if (!ob || !ob.observed_on || !(ob.nl > 0 || ob.photos > 0)) {
-      return err('Your principal still needs to observe your class and upload their handwritten notes for this module before you can submit the capstone.', 409, { needsObservation: true });
+    // The principal must have observed the class and uploaded a photo of their handwritten notes first.
+    const ob = await env.DB.prepare('SELECT o.observed_on, (SELECT COUNT(*) FROM observation_photos p WHERE p.observation_id = o.id) photos FROM observations o WHERE o.user_id = ? AND o.module = ?').bind(user.id, moduleN).first();
+    if (!ob || !ob.observed_on || !(ob.photos > 0)) {
+      return err('Your principal still needs to observe your class and upload a photo of their handwritten notes for this module before you can submit the capstone.', 409, { needsObservation: true });
     }
   }
 
@@ -907,6 +907,7 @@ async function handle(req, env) {
   if ((c = path.match(/^\/api\/mentor\/signoff\/(\d+)\/(\d\.\d)$/)) && method === 'PUT') return CL.mentorSign(env, user, parseInt(c[1], 10), c[2], body);
   if (path === '/api/principal/overview' && method === 'GET') return CL.principalOverview(env, user);
   if ((c = path.match(/^\/api\/principal\/teacher\/(\d+)$/)) && method === 'GET') return CL.principalTeacher(env, user, parseInt(c[1], 10));
+  if ((c = path.match(/^\/api\/principal\/submission\/(\d+)$/)) && method === 'GET') return CL.principalSubmission(env, user, parseInt(c[1], 10));
   if ((c = path.match(/^\/api\/principal\/observation\/(\d+)\/(\d)$/)) && method === 'PUT') return CL.principalSaveObservation(env, user, parseInt(c[1], 10), parseInt(c[2], 10), body);
   if ((c = path.match(/^\/api\/principal\/photo\/(\d+)\/(\d)$/)) && method === 'POST') return CL.principalUploadPhoto(req, env, user, parseInt(c[1], 10), parseInt(c[2], 10));
   if ((c = path.match(/^\/api\/principal\/photo\/(\d+)$/))) {
