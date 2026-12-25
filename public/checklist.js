@@ -65,7 +65,7 @@ export function installChecklist(x) {
       return `<div class="card" id="mentorBox"><h2>Your mentor teacher</h2>
 <p><strong>${esc(S.mentor)}</strong></p>
 <p class="small">Your mentor signs off each practice task on this site, with the date and time. They were emailed an invitation when you added them.</p>
-<p class="row"><button class="btn secondary" id="mtRemind" type="button">Remind my mentor</button><button class="link-btn" id="mtChange" type="button">Change mentor</button></p>
+<p class="row"><button class="btn secondary" id="mtRemind" type="button">Remind my mentor</button><button class="btn secondary" id="mtChange" type="button">Change my mentor teacher</button></p>
 <p class="small">“Remind my mentor” emails them that you have practice tasks waiting. You can use it once a day.</p>
 <p id="mtMsg" class="small" role="status" aria-live="polite"></p></div>`;
     }
@@ -108,7 +108,7 @@ export function installChecklist(x) {
     const s = signed(l.id);
     if (s) return `<div class="notice ok"><strong>✓ Signed off</strong> by ${esc(s.by)} on ${esc(stamp(s.at))}.</div>`;
     if (S.progress.has(l.id)) return S.mentor
-      ? `<div class="notice">Waiting for your mentor teacher (${esc(S.mentor)}) to sign off. They do this on this site, after you meet.</div>`
+      ? `<div class="notice">Waiting for your mentor teacher (${esc(S.mentor)}) to sign off. They do this on this site, after you meet. <a href="#/checklist">Change my mentor teacher</a></div>`
       : `<div class="notice">Almost done: <a href="#/checklist">add your mentor teacher’s email</a> so they can sign this off.</div>`;
     return '<p class="small">Complete all the parts of this lesson, meet with your mentor teacher, then tick the box. Your mentor will sign it off here.</p>';
   }
