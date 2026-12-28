@@ -308,7 +308,7 @@ export function makeChecklist(h) {
     const modules = MODULES.filter((m) => m.n <= cl.upto).map((m) => {
       const o = obsBy[m.n];
       return {
-        n: m.n, title: m.title, capstone: cl.capstone[m.n] || null, submission: lastSub[m.n] || null,
+        n: m.n, title: m.title, capstone: cl.capstone[m.n] || null, submission: lastSub[m.n] || null, obsNotNeeded: cl.capstone[m.n] === 'passed' && !o,
         tasks: tasksFor(m, t.standard).map((l) => {
           const s = cl.signed[l.id];
           return { id: l.id, title: l.title, doneAt: cl.done[l.id] || null, signedAt: s ? s.signed_at : null, signedBy: s ? s.mentor_name : null };
@@ -334,6 +334,16 @@ export function makeChecklist(h) {
     return json({ teacher: { id: t.id, name: t.name, campus: t.campus }, module: { n: s.module, title: mod ? mod.title : '' }, submission: { id: s.id, at: s.created_at, video: s.video_link, wentWell: s.went_well, wouldChange: s.would_change, feedbackReq: s.feedback_req }, lessons });
   }
 
+  // Teachers whose capstone for a module has already passed (including results migrated from the old site) need no observation for it.
+  // An observation that was already started is left alone and stays editable.
+  async function observationNotNeeded(env, t, moduleN) {
+    const [pass, ob] = await Promise.all([
+      env.DB.prepare("SELECT 1 x FROM submissions WHERE user_id = ? AND module = ? AND review_status = 'passed' LIMIT 1").bind(t.id, moduleN).first(),
+      env.DB.prepare('SELECT 1 x FROM observations WHERE user_id = ? AND module = ?').bind(t.id, moduleN).first(),
+    ]);
+    return !!pass && !ob;
+  }
+
   async function ensureObservation(env, user, t, moduleN) {
     const now = Date.now();
     await env.DB.prepare(
@@ -349,6 +359,7 @@ export function makeChecklist(h) {
     if (!MODULES.some((m) => m.n === moduleN)) return err('Unknown module.', 404);
     const upto = await unlockedUpTo(env, t);
     if (moduleN > upto) return err(`Module ${moduleN} is not open for ${t.name} yet.`, 403);
+    if (await observationNotNeeded(env, t, moduleN)) return err(`${t.name} has already passed Module ${moduleN}, so no observation is needed for it.`, 409);
 
     let on = body.observedOn == null ? undefined : String(body.observedOn).trim();
     if (on !== undefined && on !== '') {
@@ -392,6 +403,7 @@ export function makeChecklist(h) {
     if (error) return error;
     if (!MODULES.some((m) => m.n === moduleN)) return err('Unknown module.', 404);
     if (moduleN > (await unlockedUpTo(env, t))) return err(`Module ${moduleN} is not open for ${t.name} yet.`, 403);
+    if (await observationNotNeeded(env, t, moduleN)) return err(`${t.name} has already passed Module ${moduleN}, so no observation is needed for it.`, 409);
     const len = parseInt(req.headers.get('content-length') || '0', 10);
     if (len > MAX_PHOTO_BYTES + 1024) return err('That picture is too large. Please try a smaller one.', 413);
     const bytes = new Uint8Array(await req.arrayBuffer());

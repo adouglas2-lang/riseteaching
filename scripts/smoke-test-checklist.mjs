@@ -173,6 +173,25 @@ ok(r.d.teachers.find((t) => t.email === tEmail).mentor === mEmail, 'admin teache
 r = await M.call('PUT', '/api/mentor/signoff/' + tid + '/2.1', { signed: true });
 ok(r.s === 200, 'module 2 sign-off works once module 1 is Passed');
 
+// ---- modules already passed (migrated from the old site) need no observation ----
+{
+  const { execSync } = await import('node:child_process');
+  execSync(`npx wrangler d1 execute riseteaching --local --command "INSERT INTO submissions (user_id, module, video_link, went_well, would_change, feedback_req, reviewer_name, reviewer_email, snapshot_json, created_at, review_status) VALUES (${tid}, 2, 'imported', '', '', '', 'Imported', 'imported@example.org', '[]', ${Date.now()}, 'passed')"`, { stdio: 'ignore' });
+  const ov = await P.call('GET', '/api/principal/overview');
+  const row2 = ov.d.campuses.flatMap((c) => c.teachers).find((t) => t.id === tid);
+  ok(row2 && row2.modules[1].cap === 'passed' && !row2.modules[1].obs, 'overview shows module 2 as passed with no observation');
+  const pv2 = await P.call('GET', '/api/principal/teacher/' + tid);
+  const m2 = pv2.d.modules.find((m) => m.n === 2), m1 = pv2.d.modules.find((m) => m.n === 1);
+  ok(m2 && m2.obsNotNeeded === true, 'teacher page marks module 2 as needing no observation');
+  ok(m1 && m1.obsNotNeeded === false, 'a passed module that already has an observation stays editable');
+  r = await P.call('PUT', `/api/principal/observation/${tid}/2`, { observedOn: '2026-12-10' });
+  ok(r.s === 409, 'principal cannot start an observation for a module the teacher already passed');
+  r = await P.call('POST', `/api/principal/photo/${tid}/2`, jpg, { 'content-type': 'image/jpeg' });
+  ok(r.s === 409, 'principal cannot upload notes for a module the teacher already passed');
+  r = await P.call('PUT', `/api/principal/observation/${tid}/1`, { observedOn: '2026-12-11' });
+  ok(r.s === 200, 'an existing observation on a passed module can still be edited');
+}
+
 // ---- profile: a mentor who also takes the course ----
 r = await M.call('PATCH', '/api/me', { name: 'Maya Mentor', campus: 'Bihar', standard: 4, enroll: true }); ok(r.s === 200 && r.d.user.kind === 'teacher', 'a mentor can enroll in the course too');
 
