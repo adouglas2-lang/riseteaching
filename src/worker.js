@@ -25,6 +25,27 @@ function sixDigits() {
   crypto.getRandomValues(a);
   return String(a[0] % 1000000).padStart(6, '0');
 }
+// Passwords: PBKDF2-SHA256 (Workers cap the iteration count at 100,000), random 16-byte salt, stored as pbkdf2$iterations$salt$hash.
+const PW_ITER = 100000;
+const bytesToHex = (u8) => [...u8].map((x) => x.toString(16).padStart(2, '0')).join('');
+const hexToBytes = (h) => new Uint8Array((h.match(/../g) || []).map((x) => parseInt(x, 16)));
+async function pbkdf2(password, salt, iter) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256));
+}
+async function hashPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return `pbkdf2$${PW_ITER}$${bytesToHex(salt)}$${bytesToHex(await pbkdf2(password, salt, PW_ITER))}`;
+}
+async function checkPassword(password, stored) {
+  const [kind, iter, salt, hash] = String(stored || '').split('$');
+  if (kind !== 'pbkdf2' || !salt || !hash) return false;
+  const got = await pbkdf2(password, hexToBytes(salt), parseInt(iter, 10) || PW_ITER);
+  const want = hexToBytes(hash);
+  let diff = got.length ^ want.length;
+  for (let i = 0; i < got.length; i++) diff |= got[i] ^ (want[i] || 0);
+  return diff === 0;
+}
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -120,11 +141,11 @@ async function getUser(req, env) {
   const h = await sha256(m[1]);
   return (
     (await env.DB.prepare(
-      'SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?'
+      'SELECT u.*, s.code_at AS session_code_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?'
     ).bind(h, Date.now()).first()) || null
   );
 }
-const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, campus: u.campus, standard: u.standard, language: u.language || null, kind: u.kind || 'teacher', needsSetup: (u.kind || 'teacher') === 'teacher' && u.profile_confirmed === 0, admin: ADMIN_EMAILS.includes(u.email), viewer: u.kind === 'viewer' });
+const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, campus: u.campus, standard: u.standard, language: u.language || null, kind: u.kind || 'teacher', needsSetup: (u.kind || 'teacher') === 'teacher' && u.profile_confirmed === 0, admin: ADMIN_EMAILS.includes(u.email), viewer: u.kind === 'viewer', hasPassword: !!u.pw_hash });
 
 // ---------- auth ----------
 // A person can sign in with more than one address (email_aliases): the code goes to the address typed, the account is the same.
@@ -137,7 +158,7 @@ async function authStart(env, body) {
   const email = normEmail(body.email);
   if (!email) return err('Please enter a valid email address.');
   const u = await findUser(env, email);
-  if (u) return json({ exists: true });
+  if (u) return json({ exists: true, hasPassword: !!u.pw_hash });
   let invite = null;
   try { invite = await CL.inviteFor(env, email); } catch (e) { console.log('invite lookup failed', e && e.message); }
   return json({ exists: false, ...(invite ? { invite: invite.kind, inviteName: invite.name } : {}) });
@@ -213,14 +234,58 @@ async function authVerify(req, env, body) {
     }
     user = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
   }
+  return startSession(req, env, user, true);
+}
+
+// Opens a session and returns the response that sets the cookie. viaCode = true when an emailed code was just entered.
+async function startSession(req, env, user, viaCode) {
   const token = randHex(32);
-  await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
-    .bind(await sha256(token), user.id, Date.now() + SESSION_DAYS * 86400e3).run();
+  await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, code_at) VALUES (?, ?, ?, ?)')
+    .bind(await sha256(token), user.id, Date.now() + SESSION_DAYS * 86400e3, viaCode ? Date.now() : null).run();
   await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Date.now()).run();
   const secure = new URL(req.url).protocol === 'https:' ? '; Secure' : '';
   return json({ user: publicUser(user) }, 200, {
     'set-cookie': `rise_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure}`,
   });
+}
+
+// Password sign-in. No email is sent. Five wrong tries lock the account for 15 minutes.
+async function authPassword(req, env, body) {
+  const email = normEmail(body.email);
+  const password = String(body.password || '');
+  const bad = () => err('That email or password is not correct. You can also sign in with an emailed code.', 401);
+  if (!email || !password) return bad();
+  const user = await findUser(env, email);
+  if (!user || !user.pw_hash) { await pbkdf2(password, new Uint8Array(16), PW_ITER); return bad(); } // same work either way
+  if (user.pw_locked_until && user.pw_locked_until > Date.now()) return err('Too many wrong passwords. Please wait 15 minutes, or sign in with an emailed code.', 429);
+  if (!(await checkPassword(password, user.pw_hash))) {
+    const fails = (user.pw_fails || 0) + 1;
+    await env.DB.prepare('UPDATE users SET pw_fails = ?, pw_locked_until = ? WHERE id = ?')
+      .bind(fails >= 5 ? 0 : fails, fails >= 5 ? Date.now() + 15 * 60e3 : null, user.id).run();
+    return bad();
+  }
+  await env.DB.prepare('UPDATE users SET pw_fails = 0, pw_locked_until = NULL WHERE id = ?').bind(user.id).run();
+  return startSession(req, env, user, false);
+}
+
+// Set, change or remove the password. Allowed when the current password is given, or when this session was opened with an
+// emailed code in the last 15 minutes (that is also the way back in after a forgotten password).
+async function setPassword(env, user, body) {
+  const fresh = user.session_code_at && user.session_code_at > Date.now() - 15 * 60e3;
+  if (user.pw_hash && !fresh) {
+    if (!body.current) return err('Please enter your current password. If you have forgotten it, sign out and sign in with an emailed code, then set a new one.', 403, { needsCurrent: true });
+    if (!(await checkPassword(String(body.current), user.pw_hash))) return err('Your current password is not correct.', 403, { needsCurrent: true });
+  }
+  if (body.remove === true) {
+    await env.DB.prepare('UPDATE users SET pw_hash = NULL, pw_fails = 0, pw_locked_until = NULL WHERE id = ?').bind(user.id).run();
+    return json({ ok: true, hasPassword: false });
+  }
+  const pw = String(body.password || '');
+  if (pw.length < 8) return err('Please choose a password of at least 8 characters.');
+  if (pw.length > 200) return err('That password is too long.');
+  if (pw.toLowerCase() === user.email.toLowerCase()) return err('Your password cannot be your email address.');
+  await env.DB.prepare('UPDATE users SET pw_hash = ?, pw_fails = 0, pw_locked_until = NULL WHERE id = ?').bind(await hashPassword(pw), user.id).run();
+  return json({ ok: true, hasPassword: true });
 }
 
 async function logout(req, env) {
@@ -887,6 +952,7 @@ async function handle(req, env) {
   if (path === '/api/auth/start' && method === 'POST') return authStart(env, body);
   if (path === '/api/auth/code' && method === 'POST') return authCode(req, env, body);
   if (path === '/api/auth/verify' && method === 'POST') return authVerify(req, env, body);
+  if (path === '/api/auth/password' && method === 'POST') return authPassword(req, env, body);
   if (path === '/api/auth/logout' && method === 'POST') return logout(req, env);
 
   const user = await getUser(req, env);
@@ -895,6 +961,7 @@ async function handle(req, env) {
 
   if (path === '/api/state' && method === 'GET') return getState(env, user);
   if (path === '/api/me' && method === 'PATCH') return updateProfile(env, user, body);
+  if (path === '/api/account/password' && method === 'POST') return setPassword(env, user, body);
   if (path === '/api/paste' && method === 'POST') return logPaste(env, user, body);
   if (path === '/api/submit' && method === 'POST') return submit(env, user, body);
 

@@ -160,6 +160,7 @@ async function route() {
   if (r === '/' || r === '') return viewHome();
   if (r === '/signin') return viewSignin();
   if (r === '/me') return viewMe();
+  if (r === '/password') return viewPassword();
   if (r === '/admin') return viewAdmin();
   if ((m = r.match(/^\/admin\/s\/(\d+)$/))) return viewAdminSub(+m[1]);
   if ((m = r.match(/^\/admin\/t\/(\d+)$/))) return viewAdminTeacher(+m[1]);
@@ -408,7 +409,7 @@ function viewSignin() {
   const q = new URLSearchParams((location.hash.split('?')[1] || ''));
   const next = q.get('next') || '/';
   if (S.user) { location.hash = '#' + next; return; }
-  setMain(`<div class="auth"><h1>Sign in</h1><div class="card" id="authCard"></div><p class="small">We email you a one-time code, so there is no password to remember.</p></div>`, 'Sign in');
+  setMain(`<div class="auth"><h1>Sign in</h1><div class="card" id="authCard"></div><p class="small">The first time you sign in, we email you a one-time code to confirm your email address. After that you can create a password, so you will not need another email.</p></div>`, 'Sign in');
   const card = $('#authCard');
   let email = '', exists = null, invite = null;
   const emailStep = () => {
@@ -416,7 +417,7 @@ function viewSignin() {
     $('#em').focus();
     $('#f1').onsubmit = async (e) => {
       e.preventDefault(); email = $('#em').value.trim().toLowerCase(); const er = $('#e1'); er.hidden = true;
-      try { const d = await api('/auth/start', { method: 'POST', body: { email } }); exists = d.exists; invite = d.invite || null; if (exists || invite === 'principal') sendCode({}); else if (invite === 'mentor') mentorStep(); else detailsStep(); }
+      try { const d = await api('/auth/start', { method: 'POST', body: { email } }); exists = d.exists; invite = d.invite || null; if (exists && d.hasPassword) passwordStep(); else if (exists || invite === 'principal') sendCode({}); else if (invite === 'mentor') mentorStep(); else detailsStep(); }
       catch (ex) { er.textContent = ex.message; er.hidden = false; }
     };
   };
@@ -452,6 +453,22 @@ function viewSignin() {
       sendCode(extra, 'e4');
     };
   };
+  const passwordStep = () => {
+    card.innerHTML = `<form id="fp" novalidate><p style="margin-top:0">Welcome back. Enter the password for <strong>${esc(email)}</strong>.</p>
+    <label for="pw" style="margin-top:0">Password</label><input id="pw" type="password" autocomplete="current-password" required>
+    <p class="err" id="ep" role="alert" hidden></p>
+    <p style="margin:18px 0 0" class="row"><button class="btn" type="submit">Sign in</button><button class="btn secondary" type="button" id="bkp">Use a different email</button></p>
+    <p class="small" style="margin-top:14px">Forgot your password, or want a fresh start? <button class="link-btn" type="button" id="mc">Email me a code instead</button>. Once you are in, you can choose a new password on your account page.</p></form>`;
+    $('#pw').focus();
+    $('#bkp').onclick = emailStep;
+    $('#mc').onclick = () => sendCode({});
+    $('#fp').onsubmit = async (e) => {
+      e.preventDefault(); const er = $('#ep'); er.hidden = true;
+      try { await api('/auth/password', { method: 'POST', body: { email, password: $('#pw').value } }); await loadState(); renderChrome(); location.hash = '#' + landing(next); }
+      catch (ex) { er.textContent = ex.message; er.hidden = false; }
+    };
+  };
+  const landing = (nx) => (nx !== '/' ? nx : S.user && S.user.kind === 'principal' ? '/principal' : S.user && S.user.kind === 'mentor' ? '/mentor' : nx);
   const sendCode = async (extra, errId) => {
     try {
       const d = await api('/auth/code', { method: 'POST', body: { email, ...extra } });
@@ -469,7 +486,7 @@ function viewSignin() {
     $('#bk3').onclick = emailStep;
     $('#f3').onsubmit = async (e) => {
       e.preventDefault(); const er = $('#e3'); er.hidden = true;
-      try { await api('/auth/verify', { method: 'POST', body: { email, code: $('#cd').value } }); await loadState(); renderChrome(); location.hash = '#' + (next !== '/' ? next : S.user && S.user.kind === 'principal' ? '/principal' : S.user && S.user.kind === 'mentor' ? '/mentor' : next); }
+      try { await api('/auth/verify', { method: 'POST', body: { email, code: $('#cd').value } }); await loadState(); renderChrome(); location.hash = S.user && !S.user.hasPassword && !S.user.needsSetup ? '#/password?next=' + encodeURIComponent(landing(next)) : '#' + landing(next); }
       catch (ex) { er.textContent = ex.message; er.hidden = false; }
     };
   };
@@ -490,8 +507,29 @@ function viewSetup() {
   $('#sf').onsubmit = async (e) => {
     e.preventDefault(); $('#se').hidden = true;
     if (!$('#ss').value || !$('#sl').value) { $('#se').textContent = 'Please choose both your standard and your language.'; $('#se').hidden = false; return; }
-    try { const d = await api('/me', { method: 'PATCH', body: { name: u.name, campus: $('#sc').value, standard: $('#ss').value, language: $('#sl').value } }); S.user = { ...S.user, ...d.user }; renderChrome(); route(); }
+    try { const d = await api('/me', { method: 'PATCH', body: { name: u.name, campus: $('#sc').value, standard: $('#ss').value, language: $('#sl').value } }); S.user = { ...S.user, ...d.user }; renderChrome(); if (!S.user.hasPassword) location.hash = '#/password'; else route(); }
     catch (ex) { $('#se').textContent = ex.message; $('#se').hidden = false; }
+  };
+}
+
+// ---------- password ----------
+function viewPassword() {
+  if (!S.user) { location.hash = '#/signin'; return; }
+  const q = new URLSearchParams((location.hash.split('?')[1] || ''));
+  const next = q.get('next') || '/';
+  setMain(`<div class="auth"><h1>Create a password</h1><div class="card"><p style="margin-top:0">Your email address is confirmed. Create a password and next time you can sign in with it, with no email to wait for. This is optional.</p>
+  <form id="pwf" novalidate><label for="np1" style="margin-top:0">New password (at least 8 characters)</label><input id="np1" type="password" autocomplete="new-password" required>
+  <label for="np2">Type it again</label><input id="np2" type="password" autocomplete="new-password" required>
+  <p class="err" id="pwe" role="alert" hidden></p>
+  <p style="margin:18px 0 0" class="row"><button class="btn" type="submit">Save password</button><button class="btn secondary" type="button" id="skp">Skip for now</button></p>
+  <p class="small">If you skip, we will email you a code next time you sign in.</p></form></div></div>`, 'Create a password');
+  const go = () => { location.hash = '#' + (S.user.kind === 'principal' && next === '/' ? '/principal' : S.user.kind === 'mentor' && next === '/' ? '/mentor' : next); };
+  $('#skp').onclick = go;
+  $('#pwf').onsubmit = async (e) => {
+    e.preventDefault(); const er = $('#pwe'); er.hidden = true;
+    if ($('#np1').value !== $('#np2').value) { er.textContent = 'The two passwords do not match.'; er.hidden = false; return; }
+    try { await api('/account/password', { method: 'POST', body: { password: $('#np1').value } }); S.user.hasPassword = true; go(); }
+    catch (ex) { er.textContent = ex.message; er.hidden = false; }
   };
 }
 
@@ -508,6 +546,12 @@ function viewMe() {
   <label for="pl">Language you teach your classes in</label><select id="pl"><option value=""${u.language ? '' : ' selected'}>Choose…</option>${LANGUAGES.map((c) => `<option${u.language === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
   <p class="err" id="pe" role="alert" hidden></p><p id="po" class="small" hidden>Saved.</p>
   <p style="margin-top:18px"><button class="btn" type="submit">Save changes</button></p></form></div>`;
+  h += `<div class="card"><h2>Password</h2><p style="margin-top:0">${u.hasPassword ? 'You sign in with your email and password. You can change it below, or remove it and go back to emailed codes.' : 'You sign in with an emailed code. Create a password if you would rather not wait for an email each time.'}</p>
+  <form id="wf" novalidate>${u.hasPassword ? '<label for="wc" style="margin-top:0">Current password</label><input id="wc" type="password" autocomplete="current-password"><p class="small">Leave this blank if you signed in with an emailed code in the last 15 minutes.</p>' : ''}
+  <label for="w1"${u.hasPassword ? '' : ' style="margin-top:0"'}>${u.hasPassword ? 'New password' : 'Password'} (at least 8 characters)</label><input id="w1" type="password" autocomplete="new-password">
+  <label for="w2">Type it again</label><input id="w2" type="password" autocomplete="new-password">
+  <p class="err" id="we" role="alert" hidden></p><p id="wo" class="small" hidden></p>
+  <p style="margin-top:18px" class="row"><button class="btn" type="submit">${u.hasPassword ? 'Change password' : 'Create password'}</button>${u.hasPassword ? '<button class="btn secondary" type="button" id="wrm">Remove password</button>' : ''}</p></form></div>`;
   if (u.kind === 'teacher') h += CK.mentorBox();
   h += `<div class="card"><h2>Your submissions</h2>`;
   if (!S.subs.length) h += `<p>You have not submitted anything yet.</p>`;
@@ -515,6 +559,17 @@ function viewMe() {
   h += `</div>`;
   setMain(h, 'Your account');
   if (u.kind === 'teacher') CK.wireMentorBox();
+  const pwCall = async (body, okMsg) => {
+    const er = $('#we'), ok = $('#wo'); er.hidden = true; ok.hidden = true;
+    try { const d = await api('/account/password', { method: 'POST', body }); S.user.hasPassword = d.hasPassword; ok.textContent = okMsg; ok.hidden = false; setTimeout(viewMe, 900); }
+    catch (ex) { er.textContent = ex.message; er.hidden = false; }
+  };
+  $('#wf').onsubmit = (e) => {
+    e.preventDefault();
+    if ($('#w1').value !== $('#w2').value) { const er = $('#we'); er.textContent = 'The two passwords do not match.'; er.hidden = false; return; }
+    pwCall({ password: $('#w1').value, current: $('#wc') ? $('#wc').value : undefined }, 'Password saved.');
+  };
+  if ($('#wrm')) $('#wrm').onclick = () => { if (confirm('Remove your password? You will sign in with an emailed code again.')) pwCall({ remove: true, current: $('#wc') ? $('#wc').value : undefined }, 'Password removed.'); };
   $('#pf').onsubmit = async (e) => {
     e.preventDefault(); $('#pe').hidden = true; $('#po').hidden = true;
     try { const d = await api('/me', { method: 'PATCH', body: { name: $('#pn').value, campus: $('#pc').value, standard: $('#ps').value, language: $('#pl').value, enroll: !!($('#penr') && $('#penr').checked) } }); S.user = { ...S.user, ...d.user }; renderChrome(); $('#po').hidden = false; }

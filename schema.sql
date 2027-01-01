@@ -12,7 +12,10 @@ CREATE TABLE IF NOT EXISTS users (
   mentor_nudged_at  INTEGER,
   kind        TEXT NOT NULL DEFAULT 'teacher',  -- teacher | mentor | principal
   language    TEXT,                             -- language the teacher teaches in
-  profile_confirmed INTEGER NOT NULL DEFAULT 1  -- 0 = imported teacher who must confirm standard and language at first sign-in
+  profile_confirmed INTEGER NOT NULL DEFAULT 1, -- 0 = imported teacher who must confirm standard and language at first sign-in
+  pw_hash     TEXT,                              -- optional password (PBKDF2); set only by someone already signed in with an emailed code
+  pw_fails    INTEGER NOT NULL DEFAULT 0,
+  pw_locked_until INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_users_mentor ON users(mentor_email);
 
@@ -35,7 +38,8 @@ CREATE INDEX IF NOT EXISTS idx_auth_ip ON auth_requests(ip, at);
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash  TEXT PRIMARY KEY,
   user_id     INTEGER NOT NULL REFERENCES users(id),
-  expires_at  INTEGER NOT NULL
+  expires_at  INTEGER NOT NULL,
+  code_at     INTEGER                    -- when this session was opened with an emailed code (null = opened with a password)
 );
 
 CREATE TABLE IF NOT EXISTS answers (
