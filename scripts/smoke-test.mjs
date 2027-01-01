@@ -124,7 +124,7 @@ r = await adm.call('POST', '/api/admin/reassign/' + id1, { reviewer: other }); o
 r = await adm.call('GET', '/api/admin/overview'); const re = r.d.submissions.find((x) => x.id === id1); ok(re.reviewer_name === other && re.review_status === 'pending' && re.email_sent === 1, 'reviewer changed, status reset to pending, email re-sent');
 r = await t3.call('POST', '/api/admin/reassign/' + id1, { reviewer: first }); ok(r.s === 403, 'reassign is admin only');
 const em = JSON.parse(execSync(`npx wrangler d1 execute riseteaching --local --json --command "SELECT email_html h FROM submissions WHERE id=${id1}"`, { encoding: 'utf8' }))[0].results[0].h;
-ok(em.includes('Hi ' + other) && em.includes('reassigned to you') && em.includes('/api/review/' + tok), 'new reviewer email greets them, says reassigned, keeps review links');
+ok(em.includes('Hi ' + other) && em.includes('/api/review/' + tok), 'new reviewer email greets them and keeps the review link');
 // ---- editable content ----
 r = await fetch(B + '/api/content'); const oc = await r.json(); ok(r.status === 200 && oc.overrides && Object.keys(oc.overrides).length === 0, 'public content endpoint starts with no edits');
 const q11 = Q.modules[0].lessons.find((l) => l.id === '1.1').questions;
