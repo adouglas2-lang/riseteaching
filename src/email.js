@@ -74,61 +74,13 @@ function checklistBlock(cl, obs) {
 }
 
 export function reviewerEmail(p) {
-  const { reviewer, user, mod, video, wentWell, wouldChange, feedbackReq, isRe, prevAt, lessons, siteUrl, reviewUrl, reassigned, checklist, observation } = p;
+  const { reviewer, user, isRe, reviewUrl } = p;
   const subject = isRe ? `Video Resubmission from ${user.name}` : `New RISE Video Submitted by ${user.name}`;
-
-  const pasteTotal = lessons.reduce((n, l) => n + l.items.filter((i) => i.pastes > 0).length, 0);
-  const qTotal = lessons.reduce((n, l) => n + l.items.length, 0);
-  const pasteBanner = qTotal === 0 ? '' : pasteTotal
-    ? `<p style="background:#fff4e0;border-left:4px solid #e08a00;padding:10px 12px"><strong>Pasted text was detected in ${pasteTotal} of ${qTotal} reflection answers.</strong> Those answers are marked with ⚠ below, with the start of what was pasted. Pasting is not blocked on the site, so please read these answers with extra care.</p>`
-    : `<p style="background:#eaf6ec;border-left:4px solid #3a8f4b;padding:10px 12px"><strong>No pasted text was detected</strong> in any of the ${qTotal} reflection answers.</p>`;
-
-  const reNote = reassigned ? `<p style="background:#eef3f7;padding:8px 12px;border-radius:4px"><em>This submission was reassigned to you. It was originally assigned to ${esc(reassigned)}.</em></p>` : '';
-  const intro = (reassigned ? '' : '') + (isRe
-    ? `<p>Hi ${esc(reviewer.name)},</p>
-<p>A teacher just resubmitted a RISE video for evaluation. Note that <strong><u>this is a resubmission</u></strong> after their original submission${prevAt ? ' (' + esc(fmtDate(prevAt)) + ')' : ''} did not receive a passing evaluation. You were the reviewer for their previous submission. The details are below:</p>`
-    : `<p>Hi ${esc(reviewer.name)},</p>
-<p>A teacher just submitted a RISE video for evaluation. The details are below:</p>`);
-
-
-  const answers = lessons
-    .map((l) => {
-      const items = l.items
-        .map((it, idx) => {
-          const flag = it.pastes > 0
-            ? `<div style="margin:4px 0 0;color:#9a5b00;font-size:13px">⚠ Pasted text detected (${it.pastes} time${it.pastes > 1 ? 's' : ''}, about ${it.pasteChars} characters).${it.pasteSample ? ' The paste began: “' + esc(it.pasteSample) + (it.pasteSample.length >= 160 ? '…' : '') + '”' : ''}</div>`
-            : '';
-          return `<div style="margin:0 0 14px">
-<div style="font-weight:bold">${esc(idx + 1)}. ${esc(it.q)}</div>
-<div style="margin:4px 0 0;padding:8px 10px;background:#f6f6f6;border-radius:4px;${it.pastes > 0 ? 'border-left:3px solid #e08a00;' : ''}">${nl2br(it.a)}</div>${flag}</div>`;
-        })
-        .join('');
-      return `<h3 style="margin:22px 0 8px;border-bottom:1px solid #ddd;padding-bottom:4px">${esc(l.id)} ${esc(l.title)}</h3>${items}`;
-    })
-    .join('');
-
-  const html = `${reNote}${intro}
-<p>
-<strong>Teacher Name:</strong> ${esc(user.name)}<br>
-<strong>Teacher Email:</strong> ${esc(user.email)}<br>
-<strong>Campus:</strong> ${esc(user.campus)}<br>
-<strong>Highest standard taught:</strong> ${esc(user.standard)}<br>
-<strong>Module:</strong> ${esc(mod.n)}: ${esc(mod.title)}<br>
-<strong>Video Link:</strong> <a href="${esc(video)}">${esc(video)}</a>
-</p>
-${checklistBlock(checklist, observation)}
-${pasteBanner}
-<p><strong>In their self-reflection, the teacher thought the following went well in their lesson:</strong><br>&ldquo;${nl2br(wentWell)}&rdquo;</p>
-<p><strong>The teacher said that if they were to do this lesson again, they would change the following:</strong><br>&ldquo;${nl2br(wouldChange)}&rdquo;</p>
-<p><strong>They also requested the following feedback from you:</strong><br>&ldquo;${nl2br(feedbackReq)}&rdquo;</p>
-<p>Please review the reflection answers below to ensure that the teacher gave thoughtful answers and did not use AI. Then please watch the video and complete your evaluation.</p>
-${reviewUrl ? `<p style="background:#eef3f7;border-left:4px solid #2b6f8f;padding:12px 14px"><strong>Do your evaluation on the RISE site (one click, no sign-in):</strong><br>The page plays the video, has this module's rubric as a checklist, and a place for your comments. When you choose Passed, Did not pass, or AI used, the site emails the teacher for you, with you and the campus principals copied.<br><a href="${esc(reviewUrl)}" style="display:inline-block;margin:10px 0 0;padding:10px 18px;background:#0f5c63;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold">Open the evaluation page</a></p>` : ''}
-<p>If you have any questions, you can reach out to me or check the <a href="${esc(LINKS.expectations)}">Evaluator Expectations</a> document. The rubric is also here: <a href="${esc(LINKS.rubrics)}">RISE Rubrics</a>.</p>
-<p>Thank you so much!<br>${esc(SENDER_SIGNATURE)}</p>
-${qTotal === 0 ? '' : `<hr style="margin:26px 0;border:none;border-top:2px solid #ccc">
-<h2 style="margin:0 0 4px">Reflection answers: Module ${esc(mod.n)}</h2>
-<p style="color:#666;margin:0 0 6px">Submitted through ${esc(siteUrl)}</p>
-${answers}`}`;
+  const html = `<p>Hi ${esc(reviewer.name)},</p>
+<p>A teacher just submitted a RISE video for evaluation. To complete the evaluation, please click on the link below.</p>
+${reviewUrl ? `<p><a href="${esc(reviewUrl)}" style="display:inline-block;padding:10px 18px;background:#0f5c63;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold">Open the evaluation page</a></p>
+<p style="font-size:13px;color:#666">If the button does not work, copy this link into your browser:<br>${esc(reviewUrl)}</p>` : ''}
+<p>Thank you!</p>`;
 
   return { subject, html };
 }
